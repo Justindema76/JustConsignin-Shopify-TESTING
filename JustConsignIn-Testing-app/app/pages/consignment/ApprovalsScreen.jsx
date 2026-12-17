@@ -1,0 +1,225 @@
+/* eslint-disable react/prop-types, jsx-a11y/label-has-associated-control */
+import { useState } from 'react';
+import { Check, UserPlus, X } from 'lucide-react';
+import Header from '../../components/consignment/Header';
+import { money } from '../../lib/consignmentHelpers';
+import '../../styles/consignment-approvals.css';
+
+function shortDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function ApplicantCard({ applicant, onSetStatus }) {
+  const [busy, setBusy] = useState(false);
+  const act = async (status) => {
+    setBusy(true);
+    try {
+      await onSetStatus(applicant.id, status);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <article className="consignment-card consignment-approval-card">
+      <div className="consignment-approval-head">
+        <div>
+          <h3>{applicant.firstName} {applicant.lastName}</h3>
+          <p className="consignment-approval-meta">
+            {[applicant.email, applicant.phone, applicant.sellerAppliedAt && `Applied ${shortDate(applicant.sellerAppliedAt)}`]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
+        <div className="consignment-approval-actions">
+          <button type="button" className="consignment-btn" disabled={busy} onClick={() => act('approved')}>
+            <Check size={16} /> Approve seller
+          </button>
+          <button type="button" className="consignment-btn secondary" disabled={busy} onClick={() => act('declined')}>
+            <X size={16} /> Decline
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOpenConsignor }) {
+  const [title, setTitle] = useState(item.shopifyTitle || item.description || '');
+  const [price, setPrice] = useState(String(item.shopifyPrice || item.price || ''));
+  const [description, setDescription] = useState(item.productDescription || '');
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const share = Number(item.commissionPct ?? seller?.commissionPct ?? 0);
+  const priceNumber = Number(price);
+
+  const run = async (task) => {
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const photos = item.sellerPhotos?.length
+    ? item.sellerPhotos
+    : item.photo ? [{ id: item.photoId, url: item.photo }] : [];
+
+  return (
+    <article className="consignment-card consignment-approval-card">
+      {photos.length > 0 && (
+        <div className="consignment-approval-photos">
+          {photos.map((photo) => (
+            <a key={photo.id || photo.url} href={photo.url} target="_blank" rel="noreferrer">
+              <img src={photo.url} alt="" />
+            </a>
+          ))}
+        </div>
+      )}
+
+      <p className="consignment-approval-meta">
+        {seller ? (
+          <button type="button" className="consignment-link-button" onClick={() => onOpenConsignor(seller.id)}>
+            #{seller.number} {seller.firstName} {seller.lastName}
+          </button>
+        ) : 'Unknown seller'}
+        {' · '}Item {item.itemNumber}
+        {item.submittedAt && ` · Sent ${shortDate(item.submittedAt)}`}
+      </p>
+      <p className="consignment-approval-meta">
+        {[item.brand, item.size && `Size ${item.size}`, item.condition, item.shipsFrom && `Ships from ${item.shipsFrom}`]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+
+      <div className="consignment-approval-fields">
+        <label className="consignment-field">
+          <span className="consignment-label">Title</span>
+          <input className="consignment-input" value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
+        </label>
+        <label className="consignment-field">
+          <span className="consignment-label">Price</span>
+          <input className="consignment-input" type="number" min="1" step="0.01" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
+        </label>
+      </div>
+      <label className="consignment-field">
+        <span className="consignment-label">Description</span>
+        <textarea className="consignment-textarea" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} />
+      </label>
+      {priceNumber > 0 && (
+        <p className="consignment-approval-meta">
+          Seller gets {money((priceNumber * share) / 100)} ({share}%), you keep {money((priceNumber * (100 - share)) / 100)}.
+        </p>
+      )}
+
+      {declining ? (
+        <div className="consignment-approval-decline">
+          <label className="consignment-field">
+            <span className="consignment-label">Why? The seller sees this.</span>
+            <textarea
+              className="consignment-textarea"
+              rows={2}
+              maxLength={500}
+              value={reason}
+              placeholder="e.g. Please add a photo of the tag."
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+          <div className="consignment-approval-actions">
+            <button
+              type="button"
+              className="consignment-btn danger"
+              disabled={busy || !reason.trim()}
+              onClick={() => run(() => onDecline(item.id, reason.trim()))}
+            >
+              Decline item
+            </button>
+            <button type="button" className="consignment-btn secondary" disabled={busy} onClick={() => setDeclining(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="consignment-approval-actions">
+          <button
+            type="button"
+            className="consignment-btn"
+            disabled={busy || !tier2Enabled || !title.trim() || !(priceNumber > 0)}
+            onClick={() => run(() => onApprove(item.id, { title: title.trim(), price: priceNumber, productDescription: description }))}
+          >
+            <Check size={16} /> {busy ? 'Listing…' : 'Approve and list'}
+          </button>
+          <button type="button" className="consignment-btn secondary" disabled={busy} onClick={() => setDeclining(true)}>
+            <X size={16} /> Decline
+          </button>
+        </div>
+      )}
+      {!tier2Enabled && (
+        <p className="consignment-approval-meta">Listing items on your store needs the Shopify Sync plan.</p>
+      )}
+    </article>
+  );
+}
+
+export default function ApprovalsScreen({
+  applicants,
+  submissions,
+  consignors,
+  sellerProgram,
+  tier2Enabled,
+  onSetSellerStatus,
+  onApprove,
+  onDecline,
+  onOpenConsignor,
+  onOpenSettings,
+}) {
+  const consignorById = Object.fromEntries(consignors.map((entry) => [entry.id, entry]));
+  const pending = applicants.filter((entry) => entry.sellerStatus === 'pending');
+  const ordered = [...submissions].sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+
+  return (
+    <>
+      <Header eyebrow="Sell with us" title="Approve" />
+      <div className="consignment-body">
+        {!sellerProgram?.enabled && (
+          <section className="consignment-card consignment-approval-card">
+            <h3>Seller sign-ups are off</h3>
+            <p className="consignment-approval-meta">
+              Turn on "Sell with us" in Settings to let people post their own items on your store.
+              You approve each seller and each item, and sellers ship their own sales.
+            </p>
+            <div className="consignment-approval-actions">
+              <button type="button" className="consignment-btn" onClick={onOpenSettings}>Open Settings</button>
+            </div>
+          </section>
+        )}
+
+        <h2 className="consignment-section-title"><UserPlus size={17} /> New sellers ({pending.length})</h2>
+        {pending.length === 0
+          ? <div className="consignment-card"><div className="consignment-empty-small">No one is waiting.</div></div>
+          : pending.map((applicant) => (
+            <ApplicantCard key={applicant.id} applicant={applicant} onSetStatus={onSetSellerStatus} />
+          ))}
+
+        <h2 className="consignment-section-title"><Check size={17} /> Items to approve ({ordered.length})</h2>
+        {ordered.length === 0
+          ? <div className="consignment-card"><div className="consignment-empty-small">No items waiting.</div></div>
+          : ordered.map((item) => (
+            <SubmissionCard
+              key={item.id}
+              item={item}
+              seller={consignorById[item.consignorId]}
+              tier2Enabled={tier2Enabled}
+              onApprove={onApprove}
+              onDecline={onDecline}
+              onOpenConsignor={onOpenConsignor}
+            />
+          ))}
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,385 @@
+// The "Sell with us" storefront page, returned as Liquid through the app
+// proxy so it sits inside the store's own theme.
+//
+// Only the first <script> uses Liquid, to read the store's sign-in link
+// and prefill the signed-in customer's name. Everything else is wrapped in
+// {% raw %} so seller text and code can never be read as Liquid. All
+// seller-entered text is put on the page with textContent, never as HTML.
+//
+// Written without template-literal placeholders on purpose: this whole file
+// is one String.raw literal.
+
+export const SELLER_PAGE_LIQUID = String.raw`
+<script>
+  window.JCI_SELLER_PAGE = {
+    loginUrl: {{ routes.account_login_url | json }},
+    customer: {% if customer %}{ "firstName": {{ customer.first_name | json }}, "lastName": {{ customer.last_name | json }}, "email": {{ customer.email | json }}, "phone": {{ customer.phone | json }} }{% else %}null{% endif %}
+  };
+</script>
+{% raw %}
+<style>
+  .jci-sell { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; font-size: 16px; line-height: 1.5; color: inherit; }
+  .jci-sell * { box-sizing: border-box; }
+  .jci-sell h1 { margin: 0 0 6px; font-size: 32px; line-height: 1.15; }
+  .jci-sell h2 { margin: 0 0 12px; font-size: 20px; }
+  .jci-sell p { margin: 0 0 12px; }
+  .jci-muted { opacity: .75; }
+  .jci-card { border: 1px solid rgba(0,0,0,.14); border-radius: 14px; padding: 20px; margin: 0 0 16px; background: rgba(255,255,255,.6); }
+  .jci-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .jci-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 16px; }
+  .jci-stat { border-radius: 12px; padding: 14px; background: rgba(0,0,0,.05); }
+  .jci-stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .jci-stat span { font-size: 13px; }
+  .jci-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border-radius: 10px; border: 1px solid currentColor; background: #111; color: #fff; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+  .jci-btn.secondary { background: transparent; color: inherit; }
+  .jci-btn[disabled] { opacity: .55; cursor: default; }
+  .jci-form { display: grid; gap: 14px; }
+  .jci-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .jci-field { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+  .jci-field input, .jci-field select, .jci-field textarea { font: inherit; font-weight: 400; min-height: 44px; padding: 10px 12px; border: 1px solid rgba(0,0,0,.35); border-radius: 8px; background: #fff; color: #111; width: 100%; }
+  .jci-field textarea { min-height: 110px; }
+  .jci-check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
+  .jci-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+  .jci-terms { white-space: pre-line; font-size: 14px; max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px; background: rgba(0,0,0,.05); }
+  .jci-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .jci-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+  .jci-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .jci-chip { min-height: 40px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(0,0,0,.25); background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+  .jci-chip.on { background: #111; color: #fff; border-color: #111; }
+  .jci-items { display: grid; gap: 10px; }
+  .jci-item { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: start; border: 1px solid rgba(0,0,0,.12); border-radius: 12px; padding: 12px; }
+  .jci-item img, .jci-item .jci-noimg { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: rgba(0,0,0,.06); }
+  .jci-item h3 { margin: 0 0 2px; font-size: 16px; }
+  .jci-item small { display: block; font-size: 13px; opacity: .8; }
+  .jci-badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; margin: 4px 6px 0 0; }
+  .jci-badge.waiting { background: #fff4d6; color: #7a4b00; }
+  .jci-badge.live { background: #dcfce7; color: #14532d; }
+  .jci-badge.sold { background: #dbeafe; color: #1e3a8a; }
+  .jci-badge.paid { background: #e5e7eb; color: #1f2937; }
+  .jci-badge.declined { background: #fee2e2; color: #7f1d1d; }
+  .jci-reason { margin-top: 6px; font-size: 14px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; color: #7f1d1d; }
+  .jci-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .jci-link { background: none; border: 0; padding: 8px 0; min-height: 40px; font: inherit; font-size: 14px; text-decoration: underline; color: inherit; cursor: pointer; }
+  .jci-alert { padding: 12px 14px; border-radius: 10px; margin: 0 0 16px; font-weight: 600; }
+  .jci-alert.error { background: #fee2e2; color: #7f1d1d; }
+  .jci-alert.ok { background: #dcfce7; color: #14532d; }
+</style>
+
+<div class="jci-sell" id="jci-sell" aria-live="polite">
+  <p class="jci-muted">Loading...</p>
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById('jci-sell');
+  var config = window.JCI_SELLER_PAGE || {};
+  var base = window.location.pathname.replace(/\/$/, '');
+  var state = null;
+  var notice = null;
+  var filter = 'all';
+  var showForm = false;
+  var busy = false;
+  var confirmRemove = '';
+
+  function h(tag, attrs, children) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (key) {
+      var value = attrs[key];
+      if (value === null || value === undefined || value === false) return;
+      if (key === 'text') el.textContent = value;
+      else if (key.slice(0, 2) === 'on') el.addEventListener(key.slice(2), value);
+      else if (value === true) el.setAttribute(key, '');
+      else el.setAttribute(key, value);
+    });
+    (children || []).forEach(function (child) {
+      if (child === null || child === undefined || child === false) return;
+      el.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+    });
+    return el;
+  }
+
+  function money(value) {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: (state && state.currencyCode) || 'CAD' }).format(value || 0);
+    } catch (e) {
+      return '$' + Number(value || 0).toFixed(2);
+    }
+  }
+
+  function date(value) {
+    if (!value) return '';
+    var d = new Date(value.length === 10 ? value + 'T00:00:00' : value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  function loginLink() {
+    var url = config.loginUrl || '/account/login';
+    var join = url.indexOf('?') === -1 ? '?' : '&';
+    return url + join + 'return_url=' + encodeURIComponent(base) + '&return_to=' + encodeURIComponent(base);
+  }
+
+  function load() {
+    return fetch(base + '?format=json', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (res) { return res.json().then(function (body) { if (!res.ok) throw new Error(body.error || 'Could not load.'); return body; }); })
+      .then(function (body) { state = body; render(); })
+      .catch(function (error) { state = null; notice = { tone: 'error', text: error.message }; render(); });
+  }
+
+  function send(body) {
+    var isForm = body instanceof FormData;
+    return fetch(base, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: isForm ? { Accept: 'application/json' } : { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: isForm ? body : JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+        return data;
+      });
+    });
+  }
+
+  function run(task) {
+    if (busy) return;
+    busy = true;
+    notice = null;
+    render();
+    task()
+      .then(function (data) { notice = { tone: 'ok', text: data.message || 'Saved.' }; showForm = false; return load(); })
+      .catch(function (error) { notice = { tone: 'error', text: error.message }; })
+      .then(function () { busy = false; render(); window.scrollTo({ top: root.offsetTop - 20, behavior: 'smooth' }); });
+  }
+
+  // Phone photos are large; shrink them before sending.
+  function shrink(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(function (blob) { resolve(blob || file); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+
+  function field(label, input) {
+    return h('label', { class: 'jci-field' }, [label, input]);
+  }
+
+  function renderSignIn() {
+    return h('div', { class: 'jci-card' }, [
+      h('h2', { text: 'Sign in to sell' }),
+      h('p', { text: 'Use your account on this store. New here? You can create one on the sign-in page.' }),
+      h('a', { class: 'jci-btn', href: loginLink(), text: 'Sign in' })
+    ]);
+  }
+
+  function renderApply() {
+    var c = config.customer || {};
+    var first = h('input', { name: 'firstName', autocomplete: 'given-name', required: true, value: c.firstName || '' });
+    var last = h('input', { name: 'lastName', autocomplete: 'family-name', required: true, value: c.lastName || '' });
+    var email = h('input', { name: 'email', type: 'email', autocomplete: 'email', required: true, value: c.email || '' });
+    var phone = h('input', { name: 'phone', type: 'tel', autocomplete: 'tel', value: c.phone || '' });
+    var agree = h('input', { type: 'checkbox', name: 'agree' });
+    var form = h('form', {
+      class: 'jci-form',
+      onsubmit: function (event) {
+        event.preventDefault();
+        run(function () {
+          return send({ operation: 'apply', firstName: first.value, lastName: last.value, email: email.value, phone: phone.value, agree: agree.checked });
+        });
+      }
+    }, [
+      h('div', { class: 'jci-grid2' }, [field('First name', first), field('Last name', last)]),
+      h('div', { class: 'jci-grid2' }, [field('Email', email), field('Phone (optional)', phone)]),
+      state.terms ? h('div', {}, [h('p', { text: 'Seller rules', style: 'font-weight:600;margin:0 0 6px' }), h('div', { class: 'jci-terms', text: state.terms })]) : null,
+      h('label', { class: 'jci-check' }, [agree, h('span', { text: 'I agree to the seller rules. I ship my own items within ' + state.shipWithinDays + ' days of a sale.' })]),
+      h('div', {}, [h('button', { class: 'jci-btn', type: 'submit', disabled: busy, text: busy ? 'Sending\u2026' : 'Apply to sell' })])
+    ]);
+    return h('div', { class: 'jci-card' }, [
+      h('h2', { text: 'Apply to sell' }),
+      h('p', { text: 'Post your items here. The store approves each one, and you ship it when it sells. You get ' + state.sellerShare + '% of the sale price.' }),
+      form
+    ]);
+  }
+
+  function renderPostForm() {
+    var photos = h('input', { type: 'file', name: 'photos', accept: 'image/*', multiple: true, required: true });
+    var thumbs = h('div', { class: 'jci-thumbs' });
+    var title = h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Curtis Joseph Leafs jersey' });
+    var brand = h('input', { name: 'brand', maxlength: '80' });
+    var size = h('input', { name: 'size', maxlength: '40' });
+    var condition = h('select', { name: 'condition', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
+      state.conditions.map(function (value) { return h('option', { value: value, text: value }); })
+    ));
+    var price = h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true });
+    var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
+    var description = h('textarea', { name: 'description', maxlength: '2000', placeholder: 'Anything a buyer should know: flaws, measurements, history.' });
+    var shipsFrom = h('input', { name: 'shipsFrom', maxlength: '120', placeholder: 'City, Province' });
+
+    photos.addEventListener('change', function () {
+      thumbs.textContent = '';
+      Array.prototype.slice.call(photos.files, 0, state.maxPhotos).forEach(function (file) {
+        thumbs.appendChild(h('img', { src: URL.createObjectURL(file), alt: '' }));
+      });
+    });
+    price.addEventListener('input', function () {
+      var value = Number(price.value);
+      payout.textContent = value > 0 ? 'You would get ' + money(value * state.seller.sellerShare / 100) + ' if it sells at ' + money(value) + '.' : '';
+    });
+
+    var form = h('form', {
+      class: 'jci-form',
+      onsubmit: function (event) {
+        event.preventDefault();
+        var files = Array.prototype.slice.call(photos.files);
+        if (!files.length) { notice = { tone: 'error', text: 'Add at least one photo.' }; render(); return; }
+        if (files.length > state.maxPhotos) { notice = { tone: 'error', text: 'Add up to ' + state.maxPhotos + ' photos.' }; render(); return; }
+        var values = { title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value, shipsFrom: shipsFrom.value };
+        run(function () {
+          return Promise.all(files.map(shrink)).then(function (blobs) {
+            var data = new FormData();
+            Object.keys(values).forEach(function (key) { data.append(key, values[key]); });
+            blobs.forEach(function (blob, index) { data.append('photos', blob, 'photo-' + (index + 1) + '.jpg'); });
+            return send(data);
+          });
+        });
+      }
+    }, [
+      field('Photos (up to ' + state.maxPhotos + ')', photos),
+      thumbs,
+      field('Title', title),
+      h('div', { class: 'jci-grid2' }, [field('Brand', brand), field('Size', size)]),
+      h('div', { class: 'jci-grid2' }, [field('Condition', condition), field('Price', price)]),
+      payout,
+      field('Description', description),
+      field('Ships from', shipsFrom),
+      h('div', { class: 'jci-actions' }, [
+        h('button', { class: 'jci-btn', type: 'submit', disabled: busy, text: busy ? 'Sending\u2026 (photos can take a moment)' : 'Send for approval' }),
+        h('button', { class: 'jci-btn secondary', type: 'button', disabled: busy, text: 'Cancel', onclick: function () { showForm = false; render(); } })
+      ])
+    ]);
+    return h('div', { class: 'jci-card' }, [h('h2', { text: 'Post an item' }), form]);
+  }
+
+  var LABELS = { waiting: 'Waiting for approval', live: 'Live', sold: 'Sold', paid: 'Paid', declined: 'Not approved' };
+
+  function renderItem(item) {
+    var lines = [money(item.price)];
+    if (item.size) lines.push('Size ' + item.size);
+    if (item.condition) lines.push(item.condition);
+    var detail = [];
+    if (item.stage === 'waiting' && item.submittedAt) detail.push('Sent ' + date(item.submittedAt));
+    if ((item.stage === 'sold' || item.stage === 'paid') && item.dateSold) detail.push('Sold ' + date(item.dateSold) + ' for ' + money(item.salePrice));
+    if (item.stage === 'sold') detail.push('You get ' + money(item.earnings) + ' after delivery');
+    if (item.stage === 'paid') detail.push('You were paid ' + money(item.earnings));
+
+    var actions = [];
+    if (item.productUrl) actions.push(h('a', { class: 'jci-link', href: item.productUrl, text: 'View on store' }));
+    if (item.stage === 'waiting' || item.stage === 'declined') {
+      var sure = confirmRemove === item.id;
+      actions.push(h('button', {
+        class: 'jci-link',
+        type: 'button',
+        disabled: busy,
+        text: sure ? 'Tap again to remove' : 'Remove',
+        onclick: function () {
+          if (!sure) { confirmRemove = item.id; render(); return; }
+          confirmRemove = '';
+          run(function () { return send({ operation: 'withdraw', itemId: item.id }); });
+        }
+      }));
+    }
+
+    return h('div', { class: 'jci-item' }, [
+      item.photo ? h('img', { src: item.photo, alt: '' }) : h('div', { class: 'jci-noimg' }),
+      h('div', {}, [
+        h('h3', { text: item.title }),
+        h('small', { text: lines.join(' \u00b7 ') }),
+        h('span', { class: 'jci-badge ' + item.stage, text: LABELS[item.stage] || item.stage }),
+        detail.length ? h('small', { text: detail.join(' \u00b7 ') }) : null,
+        item.declineReason ? h('div', { class: 'jci-reason', text: 'Why: ' + item.declineReason }) : null,
+        actions.length ? h('div', { class: 'jci-actions' }, actions) : null
+      ])
+    ]);
+  }
+
+  function renderDashboard() {
+    var t = state.totals;
+    var stats = h('div', { class: 'jci-stats' }, [
+      h('div', { class: 'jci-stat' }, [h('span', { text: 'Owed to you' }), h('b', { text: money(t.owed) })]),
+      h('div', { class: 'jci-stat' }, [h('span', { text: 'Paid so far' }), h('b', { text: money(t.paid) })]),
+      h('div', { class: 'jci-stat' }, [h('span', { text: 'Live' }), h('b', { text: String(t.live) })]),
+      h('div', { class: 'jci-stat' }, [h('span', { text: 'Waiting for approval' }), h('b', { text: String(t.waiting) })])
+    ]);
+    var counts = { all: state.items.length, live: 0, waiting: 0, sold: 0, declined: 0 };
+    state.items.forEach(function (item) {
+      var key = item.stage === 'paid' ? 'sold' : item.stage;
+      if (counts[key] !== undefined) counts[key] += 1;
+    });
+    var chipDefs = [['all', 'All'], ['live', 'Live'], ['waiting', 'Waiting'], ['sold', 'Sold'], ['declined', 'Not approved']];
+    var chips = h('div', { class: 'jci-chips', role: 'group', 'aria-label': 'Show items' }, chipDefs.map(function (def) {
+      return h('button', {
+        type: 'button',
+        class: 'jci-chip' + (filter === def[0] ? ' on' : ''),
+        'aria-pressed': filter === def[0] ? 'true' : 'false',
+        text: def[1] + ' ' + counts[def[0]],
+        onclick: function () { filter = def[0]; render(); }
+      });
+    }));
+    var shown = state.items.filter(function (item) {
+      if (filter === 'all') return true;
+      if (filter === 'sold') return item.stage === 'sold' || item.stage === 'paid';
+      return item.stage === filter;
+    });
+    return h('div', {}, [
+      h('div', { class: 'jci-row', style: 'margin:0 0 16px' }, [
+        h('h2', { text: 'Hi, ' + (state.seller.firstName || 'there'), style: 'margin:0' }),
+        showForm ? null : h('button', { class: 'jci-btn', type: 'button', text: '+ Post an item', onclick: function () { showForm = true; notice = null; render(); } })
+      ]),
+      showForm ? renderPostForm() : null,
+      stats,
+      chips,
+      shown.length
+        ? h('div', { class: 'jci-items' }, shown.map(renderItem))
+        : h('p', { class: 'jci-muted', text: state.items.length ? 'Nothing here yet.' : 'You have not posted anything yet. Tap "Post an item" to start.' })
+    ]);
+  }
+
+  function render() {
+    root.textContent = '';
+    root.appendChild(h('h1', { text: 'Sell with us' }));
+    if (state && state.shopName) root.appendChild(h('p', { class: 'jci-muted', text: 'Post your items on ' + state.shopName + '. You ship them when they sell.' }));
+    if (notice) root.appendChild(h('div', { class: 'jci-alert ' + notice.tone, role: notice.tone === 'error' ? 'alert' : 'status', text: notice.text }));
+    if (!state) return;
+    if (!state.enabled && !(state.seller && state.seller.status === 'approved')) {
+      root.appendChild(h('div', { class: 'jci-card' }, [h('p', { text: 'This store is not taking new sellers right now. Check back soon.', style: 'margin:0' })]));
+      return;
+    }
+    if (!state.signedIn) { root.appendChild(renderSignIn()); return; }
+    if (!state.seller) { root.appendChild(renderApply()); return; }
+    if (state.seller.status === 'pending') {
+      root.appendChild(h('div', { class: 'jci-card' }, [h('h2', { text: 'Thanks for applying' }), h('p', { text: 'The store will review your application. Check back here soon.', style: 'margin:0' })]));
+      return;
+    }
+    if (state.seller.status !== 'approved') {
+      root.appendChild(h('div', { class: 'jci-card' }, [h('p', { text: 'Your seller account is not active. Contact the store if you have questions.', style: 'margin:0' })]));
+      return;
+    }
+    root.appendChild(renderDashboard());
+  }
+
+  load();
+})();
+</script>
+{% endraw %}
+`;

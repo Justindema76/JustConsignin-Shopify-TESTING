@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  applyToSell,
+  getSellerState,
+  submitItem,
+  withdrawItem,
+} from '../app/seller-portal.server.js';
+import {
+  consignorDetails,
+  itemDetails,
+  parseConsignorDetails,
+  parseItemDetails,
+} from '../app/lib/recordDetails.js';
+import { cleanSellerProgram, parseSellerProgram } from '../app/seller-program.server.js';
+
+// A pretend Shopify store: just enough of the Admin API for the seller page.
+function fakeStore({ program = { enabled: true, sellerShare: 75 }, consignors = [], items = [] } = {}) {
+  const records = { consignor: new Map(), consignment_item: new Map() };
+  let nextId = 1;
+  const files = [];
+  const add = (type, handle, fields) => {
+    const existing = records[type].get(handle);
+    const id = existing?.id || `gid://shopify/Metaobject/${nextId++}`;
+    records[type].set(handle, { id, handle, fields });
+    return { id, handle };
+  };
+  consignors.forEach((entry) => add('consignor', entry.handle, entry.fields));
+  items.forEach((entry) => add('consignment_item', entry.handle, entry.fields));
+
+  const asNode = (record) => ({
+    id: record.id,
+    handle: record.handle,
+    fields: record.fields.map(({ key, value }) => ({
+      key,
+      jsonValue: value,
+      reference: key === 'photo' ? { id: value, image: { url: `https://cdn.test/${value}.jpg` } } : null,
+    })),
+  });
+
+  const admin = {
+    graphql: async (query, { variables } = {}) => {
+      let data;
+      if (query.includes('query SellerPortal')) {
+        data = {
+          shop: {
+            name: 'Test Store',
+            currencyCode: 'CAD',
+            sellerProgramSetting: { value: JSON.stringify(program) },
+          },
+          consignors: { nodes: [...records.consignor.values()].map(asNode) },
+          items: { nodes: [...records.consignment_item.values()].map(asNode) },
+        };
+      } else if (query.includes('GetMetaobjectDefinition')) {
+        data = { metaobjectDefinitionByType: { id: `def-${variables.type}`, type: variables.type, fieldDefinitions: [] } };
+      } else if (query.includes('UpdateMetaobjectDefinition')) {
+        data = { metaobjectDefinitionUpdate: { metaobjectDefinition: { id: variables.id }, userErrors: [] } };
+      } else if (query.includes('UpsertSellerRecord')) {
+        const saved = add(variables.handle.type, variables.handle.handle, variables.metaobject.fields);
+        data = { metaobjectUpsert: { metaobject: saved, userErrors: [] } };
+      } else if (query.includes('DeleteSellerItem')) {
+        for (const [handle, record] of records.consignment_item) {
+          if (record.id === variables.id) records.consignment_item.delete(handle);
+        }
+        data = { metaobjectDelete: { deletedId: variables.id, userErrors: [] } };
+      } else if (query.includes('PrepareSellerPhoto')) {
+        data = { stagedUploadsCreate: { stagedTargets: [{ url: 'https://upload.test/', resourceUrl: 'https://upload.test/file', parameters: [] }], userErrors: [] } };
+      } else if (query.includes('SaveSellerPhoto')) {
+        const id = `gid://shopify/MediaImage/${files.length + 1}`;
+        files.push(id);
+        data = { fileCreate: { files: [{ id }], userErrors: [] } };
+      } else {
+        throw new Error(`Unexpected query: ${query.slice(0, 60)}`);
+      }
+      return { json: async () => ({ data }) };
+    },
+  };
+  return { admin, records, files };
+}
+
+function field(record, key) {
+  return record.fields.find((entry) => entry.key === key)?.value;
+}
+
+function photoForm(values, photoCount = 1) {
+  const form = new FormData();
+  Object.entries(values).forEach(([key, value]) => form.append(key, value));
+  for (let index = 0; index < photoCount; index += 1) {
+    form.append('photos', new File(['jpeg-bytes'], `p${index}.jpg`, { type: 'image/jpeg' }));
+  }
+  return form;
+}
+
+const approvedSeller = (customerId = '111', number = 7) => ({
+  handle: `consignor-${number}-sam-seller`,
+  fields: [
+    { key: 'number', value: String(number) },
+    { key: 'first_name', value: 'Sam' },
+    { key: 'last_name', value: 'Seller' },
+    { key: 'commission_pct', value: '75' },
+    { key: 'notes', value: consignorDetails({ customerId, sellerStatus: 'approved' }) },
+  ],
+});
+
+test.beforeEach(() => {
+  globalThis.fetch = async () => ({ ok: true, status: 204 });
+});
+
+test('seller details survive a save and keep older records readable', () => {
+  const saved = parseConsignorDetails(consignorDetails({ city: 'Hamilton', customerId: '42', sellerStatus: 'pending' }));
+  assert.equal(saved.customerId, '42');
+  assert.equal(saved.sellerStatus, 'pending');
+  assert.equal(saved.city, 'Hamilton');
+  assert.equal(parseConsignorDetails(consignorDetails({ sellerStatus: 'hacker' })).sellerStatus, '');
+  assert.equal(parseConsignorDetails('plain old note').notes, 'plain old note');
+
+  const item = parseItemDetails(itemDetails({ source: 'seller', sellerPhotoIds: ['a', '', 'b'], declineReason: 'Blurry' }));
+  assert.deepEqual(item.sellerPhotoIds, ['a', 'b']);
+  assert.equal(item.declineReason, 'Blurry');
+  assert.deepEqual(parseItemDetails('').sellerPhotoIds, []);
+});
+
+test('seller settings stay within sensible limits and are off by default', () => {
+  assert.equal(parseSellerProgram(null).enabled, false);
+  assert.equal(parseSellerProgram('not json').enabled, false);
+  const cleaned = cleanSellerProgram({ enabled: 'true', sellerShare: 250, shipWithinDays: 0, maxWaiting: 'x' });
+  assert.equal(cleaned.enabled, true);
+  assert.equal(cleaned.sellerShare, 100);
+  assert.equal(cleaned.shipWithinDays, 1);
+  assert.equal(cleaned.maxWaiting, 20);
+});
+
+test('a signed-in customer applies and waits for approval', async () => {
+  const store = fakeStore();
+  assert.equal((await getSellerState(store.admin, '555')).seller, null);
+
+  await applyToSell(store.admin, '555', { firstName: 'Ada', lastName: 'Lee', email: 'ada@example.com', agree: true });
+  const [record] = store.records.consignor.values();
+  assert.equal(field(record, 'commission_pct'), '75');
+  assert.equal(parseConsignorDetails(field(record, 'notes')).sellerStatus, 'pending');
+
+  const state = await getSellerState(store.admin, '555');
+  assert.equal(state.seller.status, 'pending');
+  assert.deepEqual(state.items, []);
+  await assert.rejects(applyToSell(store.admin, '555', { firstName: 'Ada', lastName: 'Lee', email: 'ada@example.com', agree: true }), /already signed up/);
+});
+
+test('applying needs sign-in, the program on, and the rules agreed', async () => {
+  await assert.rejects(applyToSell(fakeStore().admin, '', {}), /Sign in/);
+  await assert.rejects(
+    applyToSell(fakeStore({ program: { enabled: false } }).admin, '9', { firstName: 'A', lastName: 'B', email: 'a@b.co', agree: true }),
+    /not taking new sellers/,
+  );
+  await assert.rejects(applyToSell(fakeStore().admin, '9', { firstName: 'A', lastName: 'B', email: 'a@b.co', agree: false }), /agree/);
+});
+
+test('an approved seller posts an item that waits for approval', async () => {
+  const store = fakeStore({ consignors: [approvedSeller()] });
+  await submitItem(store.admin, '111', photoForm({ title: 'CuJo jersey', condition: 'Like new', price: '180', size: 'XL', shipsFrom: 'Hamilton, ON' }, 2));
+
+  const [item] = store.records.consignment_item.values();
+  assert.equal(item.handle, '7-001');
+  assert.equal(field(item, 'status'), 'Submitted');
+  assert.equal(field(item, 'price'), '180.00');
+  assert.equal(field(item, 'commission_pct'), '75');
+  const details = parseItemDetails(field(item, 'notes'));
+  assert.equal(details.source, 'seller');
+  assert.equal(details.sellerPhotoIds.length, 2);
+  assert.equal(field(item, 'photo'), details.sellerPhotoIds[0]);
+
+  const state = await getSellerState(store.admin, '111');
+  assert.equal(state.totals.waiting, 1);
+  assert.equal(state.items[0].stage, 'waiting');
+  assert.equal(state.items[0].title, 'CuJo jersey');
+});
+
+test('posting checks the seller, the photos and the details', async () => {
+  const pending = approvedSeller();
+  pending.fields[4] = { key: 'notes', value: consignorDetails({ customerId: '111', sellerStatus: 'pending' }) };
+  await assert.rejects(
+    submitItem(fakeStore({ consignors: [pending] }).admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' })),
+    /not active/,
+  );
+  const store = fakeStore({ consignors: [approvedSeller()] });
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 0)), /photo/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 7)), /up to 6/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Mint??', price: '5' })), /condition/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '0' })), /price/);
+  await assert.rejects(submitItem(store.admin, '222', photoForm({ title: 'X', condition: 'Good', price: '5' })), /not active/);
+  assert.equal(store.records.consignment_item.size, 0);
+});
+
+test('a seller only sees and removes their own items, and only while waiting or declined', async () => {
+  const item = (handle, consignorId, status) => ({
+    handle,
+    fields: [
+      { key: 'item_number', value: handle },
+      { key: 'consignor', value: consignorId },
+      { key: 'shopify_title', value: `Item ${handle}` },
+      { key: 'price', value: '20.00' },
+      { key: 'commission_pct', value: '75' },
+      { key: 'status', value: status },
+      { key: 'notes', value: itemDetails({ declineReason: status === 'Declined' ? 'Blurry photo' : '' }) },
+    ],
+  });
+  const store = fakeStore({
+    consignors: [approvedSeller('111', 7), approvedSeller('222', 8)],
+    items: [],
+  });
+  const [mine, theirs] = [...store.records.consignor.values()];
+  store.records.consignment_item.set('7-001', { id: 'i1', handle: '7-001', fields: item('7-001', mine.id, 'Submitted').fields });
+  store.records.consignment_item.set('7-002', { id: 'i2', handle: '7-002', fields: item('7-002', mine.id, 'Declined').fields });
+  store.records.consignment_item.set('7-003', {
+    id: 'i3',
+    handle: '7-003',
+    fields: [...item('7-003', mine.id, 'Sold').fields, { key: 'sale_price', value: '40.00' }, { key: 'date_sold', value: '2026-12-01' }],
+  });
+  store.records.consignment_item.set('8-001', { id: 'i4', handle: '8-001', fields: item('8-001', theirs.id, 'Submitted').fields });
+
+  const state = await getSellerState(store.admin, '111');
+  assert.deepEqual(state.items.map((entry) => entry.id).sort(), ['7-001', '7-002', '7-003']);
+  assert.equal(state.items.find((entry) => entry.id === '7-002').declineReason, 'Blurry photo');
+  assert.equal(state.items.find((entry) => entry.id === '7-003').earnings, 30);
+  assert.equal(state.totals.owed, 30);
+
+  await assert.rejects(withdrawItem(store.admin, '111', '8-001'), /can no longer be removed/);
+  await assert.rejects(withdrawItem(store.admin, '111', '7-003'), /can no longer be removed/);
+  await withdrawItem(store.admin, '111', '7-002');
+  assert.equal(store.records.consignment_item.has('7-002'), false);
+  assert.equal(store.records.consignment_item.has('8-001'), true);
+});

@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 
 import { useEffect, useState } from 'react';
-import { CreditCard, MapPin } from 'lucide-react';
+import { CreditCard, MapPin, Store } from 'lucide-react';
 import { useFetcher, useLoaderData, useNavigate } from 'react-router';
 import { authenticate } from '../shopify.server';
 import { PLANS, getActivePlan } from '../billing.server';
@@ -9,6 +9,7 @@ import {
   getConsignmentLocations,
   saveConsignmentLocations,
 } from '../locations.server';
+import { getSellerProgram, saveSellerProgram } from '../seller-program.server';
 import Header from '../components/consignment/Header';
 import '../styles/consignment-global.css';
 import '../styles/consignment-forms.css';
@@ -27,12 +28,33 @@ export const loader = async ({ request }) => {
     locationError = 'Could not load your Shopify locations. Reload to try again.';
   }
 
-  return { activePlan, plans: PLANS, locationData, locationError };
+  let sellerProgram = null;
+  try {
+    sellerProgram = await getSellerProgram(admin);
+  } catch (error) {
+    console.error('Could not load seller settings', error);
+  }
+
+  return { activePlan, plans: PLANS, locationData, locationError, sellerProgram };
 };
 
 export const action = async ({ request }) => {
   const { admin } = await authenticate.admin(request);
   const formData = await request.formData();
+
+  if (formData.get('intent') === 'save-seller-program') {
+    try {
+      const settings = await saveSellerProgram(
+        admin,
+        String(formData.get('shopId') || ''),
+        JSON.parse(String(formData.get('settings') || '{}')),
+      );
+      return { ok: true, intent: 'save-seller-program', settings };
+    } catch (error) {
+      console.error('Could not save seller settings', error);
+      return { ok: false, intent: 'save-seller-program', error: 'Could not save. Please try again.' };
+    }
+  }
 
   if (formData.get('intent') !== 'save-locations') {
     return { ok: false, error: 'Unknown action.' };
@@ -48,6 +70,146 @@ export const action = async ({ request }) => {
     return { ok: false, error: 'Could not save locations. Please try again.' };
   }
 };
+
+function SellerProgramSection({ sellerProgram }) {
+  const fetcher = useFetcher();
+  const [settings, setSettings] = useState(sellerProgram?.settings || null);
+  const [dirty, setDirty] = useState(false);
+  const isSaving = fetcher.state !== 'idle';
+
+  useEffect(() => {
+    if (fetcher.state === 'idle' && fetcher.data?.intent === 'save-seller-program' && fetcher.data.ok) {
+      setSettings(fetcher.data.settings);
+      setDirty(false);
+    }
+  }, [fetcher.state, fetcher.data]);
+
+  if (!settings) {
+    return (
+      <section className="consignment-form-section">
+        <div className="consignment-form-section-body">
+          <p className="consignment-form-help">Could not load the Sell with us settings. Reload to try again.</p>
+        </div>
+      </section>
+    );
+  }
+
+  const update = (key, value) => {
+    setSettings((current) => ({ ...current, [key]: value }));
+    setDirty(true);
+  };
+  const pageUrl = `${(sellerProgram.storefrontUrl || '').replace(/\/$/, '')}/apps/sell`;
+  const failed = fetcher.data?.intent === 'save-seller-program' && !fetcher.data.ok;
+
+  return (
+    <section className="consignment-form-section">
+      <div className="consignment-form-section-head">
+        <span className="consignment-form-section-marker" aria-hidden="true" />
+        <Store size={17} aria-hidden="true" />
+        <div>
+          <h2>Sell with us</h2>
+          <p>
+            Let people post their own items on your store. You approve each
+            seller and each item. Sellers ship their own sales.
+          </p>
+        </div>
+      </div>
+
+      <div className="consignment-form-section-body">
+        <label className="consignment-card" style={{ display: 'flex', gap: 12, padding: 14, alignItems: 'flex-start', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={settings.enabled}
+            disabled={isSaving}
+            onChange={(event) => update('enabled', event.target.checked)}
+            style={{ marginTop: 3 }}
+          />
+          <div>
+            <strong>Take sign-ups and new items</strong>
+            <p className="consignment-form-help" style={{ marginTop: 4 }}>
+              Seller page: {pageUrl}. Add it to your store menu as a link.
+            </p>
+          </div>
+        </label>
+
+        <div className="consignment-form-grid consignment-form-grid-2" style={{ marginTop: 12 }}>
+          <label className="consignment-form-field">
+            <span className="consignment-label">Seller gets (% of sale price)</span>
+            <input
+              className="consignment-input"
+              type="number"
+              min="1"
+              max="100"
+              value={settings.sellerShare}
+              disabled={isSaving}
+              onChange={(event) => update('sellerShare', event.target.value)}
+            />
+            <p className="consignment-form-help">For new sellers. Change one seller on their page.</p>
+          </label>
+          <label className="consignment-form-field">
+            <span className="consignment-label">Seller ships within (days)</span>
+            <input
+              className="consignment-input"
+              type="number"
+              min="1"
+              max="30"
+              value={settings.shipWithinDays}
+              disabled={isSaving}
+              onChange={(event) => update('shipWithinDays', event.target.value)}
+            />
+          </label>
+          <label className="consignment-form-field">
+            <span className="consignment-label">Items one seller can have waiting</span>
+            <input
+              className="consignment-input"
+              type="number"
+              min="1"
+              max="100"
+              value={settings.maxWaiting}
+              disabled={isSaving}
+              onChange={(event) => update('maxWaiting', event.target.value)}
+            />
+          </label>
+        </div>
+
+        <label className="consignment-form-field" style={{ marginTop: 12 }}>
+          <span className="consignment-label">Seller rules (shown when people sign up)</span>
+          <textarea
+            className="consignment-textarea"
+            rows={6}
+            maxLength={4000}
+            value={settings.terms}
+            disabled={isSaving}
+            placeholder="e.g. Ship within 3 days with tracking. Photos must show the real item and any flaws. You cover returns for items not as described."
+            onChange={(event) => update('terms', event.target.value)}
+          />
+        </label>
+
+        {failed && (
+          <p className="consignment-form-help" style={{ color: '#b42318' }}>{fetcher.data.error}</p>
+        )}
+
+        <div className="consignment-form-actions-inner">
+          <button
+            type="button"
+            className="consignment-btn"
+            disabled={isSaving || !dirty}
+            onClick={() => fetcher.submit(
+              {
+                intent: 'save-seller-program',
+                shopId: sellerProgram.shopId,
+                settings: JSON.stringify(settings),
+              },
+              { method: 'post' },
+            )}
+          >
+            {isSaving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function LocationsSection({ locationData, locationError }) {
   const fetcher = useFetcher();
@@ -189,7 +351,7 @@ function LocationsSection({ locationData, locationError }) {
 
 export default function SettingsRoute() {
   const navigate = useNavigate();
-  const { activePlan, plans, locationData, locationError } = useLoaderData();
+  const { activePlan, plans, locationData, locationError, sellerProgram } = useLoaderData();
 
   const activePlanDetails = activePlan ? plans[activePlan] : null;
 
@@ -275,6 +437,8 @@ export default function SettingsRoute() {
             locationData={locationData}
             locationError={locationError}
           />
+
+          <SellerProgramSection sellerProgram={sellerProgram} />
         </div>
       </div>
     </div>
