@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 
 import { useEffect, useState } from 'react';
+import { ITEM_KINDS, guessKind } from '../lib/recordDetails';
 import { CreditCard, MapPin, Store } from 'lucide-react';
 import { useFetcher, useLoaderData, useNavigate } from 'react-router';
 import { authenticate } from '../shopify.server';
@@ -79,8 +80,8 @@ function CategoryListEditor({ categories, disabled, onChange }) {
   const add = () => {
     const name = draft.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return;
-    if (!categories.some((entry) => entry.toLowerCase() === name.toLowerCase())) {
-      onChange([...categories, name]);
+    if (!categories.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) {
+      onChange([...categories, { name, kind: guessKind(name) }]);
     }
     setDraft('');
   };
@@ -94,16 +95,27 @@ function CategoryListEditor({ categories, disabled, onChange }) {
     <div className="consignment-form-field" style={{ marginTop: 12 }}>
       <span className="consignment-label">Categories sellers can choose</span>
       <p className="consignment-form-help" style={{ margin: '0 0 8px' }}>
-        Sellers pick from this list when they sign up and when they post an item. The category becomes
-        the Shopify product type, and the item is added to your collection with the same name if you have one.
+        Sellers pick from this list when they sign up and when they post an item. The type decides the extra
+        questions they answer (measurements for clothing, authentication for signed items, and so on). The category
+        becomes the Shopify product type, and the item is added to your collection with the same name if you have one.
       </p>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
-        {categories.map((name, index) => (
-          <li key={name} className="consignment-card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px' }}>
-            <span style={{ flex: 1 }}>{name}</span>
+        {categories.map(({ name, kind }, index) => (
+          <li key={name} className="consignment-card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1, minWidth: 120 }}>{name}</span>
+            <select
+              className="consignment-select"
+              style={{ width: 'auto' }}
+              value={kind}
+              disabled={disabled}
+              aria-label={`Type of ${name}`}
+              onChange={(event) => onChange(categories.map((entry) => (entry.name === name ? { ...entry, kind: event.target.value } : entry)))}
+            >
+              {ITEM_KINDS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            </select>
             <button type="button" className="consignment-btn secondary" disabled={disabled || index === 0} onClick={() => move(index, -1)} aria-label={`Move ${name} up`}>↑</button>
             <button type="button" className="consignment-btn secondary" disabled={disabled || index === categories.length - 1} onClick={() => move(index, 1)} aria-label={`Move ${name} down`}>↓</button>
-            <button type="button" className="consignment-btn secondary" disabled={disabled || categories.length === 1} onClick={() => onChange(categories.filter((entry) => entry !== name))}>Remove</button>
+            <button type="button" className="consignment-btn secondary" disabled={disabled || categories.length === 1} onClick={() => onChange(categories.filter((entry) => entry.name !== name))}>Remove</button>
           </li>
         ))}
       </ul>

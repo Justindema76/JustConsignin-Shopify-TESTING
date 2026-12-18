@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types, jsx-a11y/label-has-associated-control */
 import { useEffect, useRef, useState } from 'react';
+import { specificsLines } from '../../lib/recordDetails';
 import { Lock, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import Header from '../../components/consignment/Header';
 import ItemBarcode from '../../components/consignment/ItemBarcode';
@@ -446,6 +447,18 @@ export default function EditItemScreen({
                         <dt>Package</dt>
                         <dd>{formatParcel(item.parcel)}</dd>
                       </div>
+                      {item.specifics?.flaws && (
+                        <div className="wide">
+                          <dt>Flaws</dt>
+                          <dd>{item.specifics.flaws}</dd>
+                        </div>
+                      )}
+                      {specificsLines(item.specifics).length > 0 && (
+                        <div className="wide">
+                          <dt>Seller's details</dt>
+                          <dd>{specificsLines(item.specifics).map((line) => <div key={line}>{line}</div>)}</dd>
+                        </div>
+                      )}
                     </>
                   )}
                   {item.notes && (

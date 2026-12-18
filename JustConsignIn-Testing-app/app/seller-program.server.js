@@ -5,7 +5,7 @@
 // like the consignment locations, so they survive an app reinstall.
 // It is off until the store turns it on in Settings.
 
-import { SELL_CATEGORIES } from './lib/recordDetails.js';
+import { SELL_CATEGORIES, guessKind, kindOf } from './lib/recordDetails.js';
 
 const NAMESPACE = 'justconsignin';
 const KEY = 'seller_program';
@@ -18,20 +18,27 @@ export const SELLER_PROGRAM_DEFAULTS = {
   returnDays: 7, // days after delivery before a sale is paid out
   terms: '', // blank means the standard rules below
   // The categories sellers choose from, set by the store.
-  categories: SELL_CATEGORIES,
+  categories: SELL_CATEGORIES.map((name) => ({ name, kind: guessKind(name) })),
 };
 
+// Each category has a name and a kind (clothing, shoes, ...), which decides
+// the extra questions sellers are asked about an item in it.
 export function cleanCategories(value) {
   const list = Array.isArray(value) ? value : String(value || '').split(/\n/);
   const seen = new Set();
   const categories = [];
   for (const entry of list) {
-    const name = String(entry || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const raw = entry && typeof entry === 'object' ? entry : { name: entry };
+    const name = String(raw.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    categories.push(name);
+    categories.push({ name, kind: raw.kind ? kindOf(raw.kind) : guessKind(name) });
   }
-  return categories.length ? categories.slice(0, 50) : [...SELL_CATEGORIES];
+  return categories.length ? categories.slice(0, 50) : SELLER_PROGRAM_DEFAULTS.categories.map((entry) => ({ ...entry }));
+}
+
+export function categoryNames(program) {
+  return (program?.categories || []).map((entry) => entry.name);
 }
 
 // The standard seller rules. Words in {braces} are filled in from the

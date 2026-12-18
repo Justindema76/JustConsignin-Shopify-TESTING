@@ -20,11 +20,17 @@ import {
   itemDetails,
   parseConsignorDetails,
   parseItemDetails,
+  ITEM_SPECIFICS,
+  MIN_PHOTOS,
+  PHOTO_HINTS,
+  SIZED_KINDS,
+  cleanSpecifics,
 } from './lib/recordDetails.js';
 
-const MAX_PHOTOS = 6;
+const MAX_PHOTOS = 12;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const CONDITIONS = ['New with tags', 'Like new', 'Good', 'Fair'];
+const CONDITIONS = ['New with tags', 'New without tags', 'Like new', 'Good', 'Fair'];
+const MIN_DESCRIPTION = 30;
 
 const PORTAL_QUERY = `#graphql
   query SellerPortal {
@@ -259,10 +265,15 @@ export async function getSellerState(admin, customerId) {
     shipWithinDays: portal.program.shipWithinDays,
     terms: sellerRules(portal.program),
     returnDays: portal.program.returnDays,
-    categories: portal.program.categories,
+    categories: portal.program.categories.map((entry) => entry.name),
     parcelTypes: PARCEL_TYPES,
     conditions: CONDITIONS,
     itemCategories: portal.program.categories,
+    specifics: ITEM_SPECIFICS,
+    sizedKinds: SIZED_KINDS,
+    photoHints: PHOTO_HINTS,
+    minPhotos: MIN_PHOTOS,
+    minDescription: MIN_DESCRIPTION,
     maxPhotos: MAX_PHOTOS,
   };
   if (!seller) return { ...base, seller: null };
@@ -333,7 +344,8 @@ export async function applyToSell(admin, customerId, input) {
     throw new SellerError('Enter your full address: street, city, province or state, postal code and country.');
   }
   if (!isEmail(application.payoutEmail)) throw new SellerError('Enter the email you want your e-Transfer payouts sent to.');
-  application.categories = application.categories.filter((entry) => portal.program.categories.includes(entry));
+  const allowed = portal.program.categories.map((entry) => entry.name);
+  application.categories = application.categories.filter((entry) => allowed.includes(entry));
   if (application.categories.length === 0) throw new SellerError('Tick at least one thing you sell.');
   // Social profiles so the store can look into who is applying.
   if (!application.instagram && !application.facebook) {
@@ -434,13 +446,28 @@ export async function submitItem(admin, customerId, form) {
   const size = text(form.get('size'), 40);
   const condition = CONDITIONS.includes(form.get('condition')) ? form.get('condition') : '';
   const description = text(form.get('description'), 2000);
-  const category = portal.program.categories.includes(form.get('category')) ? form.get('category') : '';
-  if (!category) throw new SellerError('Choose a category.');
+  const chosen = portal.program.categories.find((entry) => entry.name === form.get('category'));
+  if (!chosen) throw new SellerError('Choose a category.');
+  const category = chosen.name;
   const shipsFrom = [seller.details.city, seller.details.province].filter(Boolean).join(', ');
   const price = Math.round(Number(form.get('price')) * 100) / 100;
   if (!title) throw new SellerError('Enter a title.');
+  if (!brand) throw new SellerError('Enter the brand or maker. Write "Unbranded" if there is none.');
+  if (SIZED_KINDS.includes(chosen.kind) && !size) throw new SellerError('Enter the size.');
   if (!condition) throw new SellerError('Choose the condition.');
+  if (description.length < MIN_DESCRIPTION) {
+    throw new SellerError(`Describe the item in a bit more detail (at least ${MIN_DESCRIPTION} characters).`);
+  }
   if (!Number.isFinite(price) || price <= 0) throw new SellerError('Enter a price greater than $0.00.');
+
+  // The extra questions for this kind of item.
+  const answers = cleanSpecifics(
+    chosen.kind,
+    (key) => (key === 'colours' ? form.getAll('colours') : form.get(key)),
+    condition,
+  );
+  if (answers.problem) throw new SellerError(answers.problem);
+  const specifics = { ...answers.specifics, measureUnit: form.get('units') === 'imperial' ? 'in' : 'cm' };
 
   // Package size and weight, in the seller's units; stored in cm and grams.
   const imperial = form.get('units') === 'imperial';
@@ -457,7 +484,7 @@ export async function submitItem(admin, customerId, form) {
   if (parcelError) throw new SellerError(parcelError);
 
   const photos = form.getAll('photos').filter((file) => file instanceof File && file.size > 0);
-  if (!photos.length) throw new SellerError('Add at least one photo.');
+  if (photos.length < MIN_PHOTOS) throw new SellerError(`Add at least ${MIN_PHOTOS} photos.`);
   if (photos.length > MAX_PHOTOS) throw new SellerError(`Add up to ${MAX_PHOTOS} photos.`);
   for (const photo of photos) {
     if (!String(photo.type).startsWith('image/')) throw new SellerError('Photos must be images.');
@@ -502,6 +529,7 @@ export async function submitItem(admin, customerId, form) {
       sellerPhotoIds: photoIds,
       shipsFrom,
       parcel,
+      specifics,
     })),
   ]);
 }

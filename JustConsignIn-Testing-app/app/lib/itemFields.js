@@ -1,3 +1,5 @@
+import { specificsLines } from './recordDetails.js';
+
 export const CATEGORIES = [
   'Clothing',
   'Shoes',
@@ -23,7 +25,7 @@ export const CATEGORIES = [
   'Other',
 ];
 
-export const CONDITIONS = ['New with tags', 'Like new', 'Good', 'Fair'];
+export const CONDITIONS = ['New with tags', 'New without tags', 'Like new', 'Good', 'Fair'];
 
 export function buildShopifyAutoFill(item = {}) {
   const description = String(item.description || '').trim();
@@ -87,6 +89,21 @@ export function sellerSeo({ title, brand, size, condition, description }) {
   return { seoTitle, seoDescription };
 }
 
+// The product description buyers see: the seller's words, then every
+// detail they gave, then where it ships from.
+export function sellerDescription(item = {}) {
+  const specifics = item.specifics || null;
+  const details = [
+    item.condition ? `Condition: ${item.condition}` : '',
+    specifics?.flaws ? `Flaws: ${specifics.flaws}` : '',
+    item.size ? `Size: ${item.size}` : '',
+    item.brand ? `Brand: ${item.brand}` : '',
+    ...specificsLines(specifics),
+    item.shipsFrom ? `Ships from: ${item.shipsFrom}` : '',
+  ].filter(Boolean);
+  return [String(item.productDescription || '').trim(), details.join('\n')].filter(Boolean).join('\n\n');
+}
+
 // The full Shopify listing for a seller's item, filled in from what the
 // seller posted, ready for the store to check before it goes live.
 export function sellerListing(item = {}, weight = '', weightUnit = 'KILOGRAMS') {
@@ -98,11 +115,7 @@ export function sellerListing(item = {}, weight = '', weightUnit = 'KILOGRAMS') 
   return {
     shopifyTitle: title,
     shopifyPrice: item.shopifyPrice ?? item.price ?? '',
-    productDescription: [
-      sellerText,
-      item.condition ? `Condition: ${item.condition}` : '',
-      item.size ? `Size: ${item.size}` : '',
-    ].filter(Boolean).join('\n'),
+    productDescription: sellerDescription(item),
     vendor: item.brand || '',
     productType: item.category || '',
     tags: SELLER_ITEM_TAGS.join(', '),

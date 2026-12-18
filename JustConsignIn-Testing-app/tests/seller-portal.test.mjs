@@ -101,9 +101,13 @@ function field(record, key) {
   return record.fields.find((entry) => entry.key === key)?.value;
 }
 
-const BOX = { category: 'Clothing', parcelType: 'medium', length: '40', width: '30', height: '20', weight: '1.2' };
+const BOX = {
+  category: 'Clothing', parcelType: 'medium', length: '40', width: '30', height: '20', weight: '1.2',
+  brand: 'CCM', size: 'XL', description: 'Home jersey, worn to a handful of games, no pulls.',
+  colours: 'Blue', flaws: 'None', department: 'Men', chest: '60',
+};
 
-function photoForm(values, photoCount = 1) {
+function photoForm(values, photoCount = 3) {
   const form = new FormData();
   Object.entries({ ...BOX, ...values }).forEach(([key, value]) => form.append(key, value));
   for (let index = 0; index < photoCount; index += 1) {
@@ -207,7 +211,7 @@ test('the seller rules fill in the store numbers, and blank means the standard r
 
 test('an approved seller posts an item that waits for approval', async () => {
   const store = fakeStore({ consignors: [approvedSeller()] });
-  await submitItem(store.admin, '111', photoForm({ title: 'CuJo jersey', condition: 'Like new', price: '180', size: 'XL', shipsFrom: 'Hamilton, ON' }, 2));
+  await submitItem(store.admin, '111', photoForm({ title: 'CuJo jersey', condition: 'Like new', price: '180', size: 'XL' }, 3));
 
   const [item] = store.records.consignment_item.values();
   assert.equal(item.handle, '7-001');
@@ -216,7 +220,10 @@ test('an approved seller posts an item that waits for approval', async () => {
   assert.equal(field(item, 'commission_pct'), '75');
   const details = parseItemDetails(field(item, 'notes'));
   assert.equal(details.source, 'seller');
-  assert.equal(details.sellerPhotoIds.length, 2);
+  assert.equal(details.sellerPhotoIds.length, 3);
+  assert.equal(details.specifics.kind, 'clothing');
+  assert.deepEqual(details.specifics.colours, ['Blue']);
+  assert.equal(details.specifics.chest, 60);
   assert.equal(field(item, 'photo'), details.sellerPhotoIds[0]);
   assert.deepEqual(details.parcel, { type: 'medium', lengthCm: 40, widthCm: 30, heightCm: 20, weightG: 1200 });
   assert.equal(field(item, 'category'), 'Clothing');
@@ -235,11 +242,16 @@ test('posting checks the seller, the photos and the details', async () => {
     /not active/,
   );
   const store = fakeStore({ consignors: [approvedSeller()] });
-  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 0)), /photo/);
-  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 7)), /up to 6/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 2)), /at least 3 photos/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 13)), /up to 12/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Mint??', price: '5' })), /condition/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '0' })), /price/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', parcelType: '' })), /package type/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', brand: '' })), /brand/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', description: 'Nice.' })), /more detail/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', colours: '' })), /Colour/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', flaws: '' })), /Flaws/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', chest: '' })), /measurement/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', category: 'Spaceships' })), /category/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', height: '' })), /length, width and height/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', weight: '' })), /weight/);
@@ -360,9 +372,37 @@ test('a seller item gets a full Shopify listing, SEO included', async () => {
 
 test('the store sets the categories sellers choose from', async () => {
   const { cleanCategories } = await import('../app/seller-program.server.js');
-  assert.deepEqual(cleanCategories(['Sneakers', ' sneakers ', '', 'Hockey cards']), ['Sneakers', 'Hockey cards']);
-  assert.deepEqual(cleanCategories('Sneakers\nJerseys'), ['Sneakers', 'Jerseys']);
+  assert.deepEqual(cleanCategories(['Sneakers', ' sneakers ', '', 'Hockey cards']), [
+    { name: 'Sneakers', kind: 'shoes' }, { name: 'Hockey cards', kind: 'cards' },
+  ]);
+  assert.deepEqual(cleanCategories([{ name: 'Signed sticks', kind: 'memorabilia' }]), [{ name: 'Signed sticks', kind: 'memorabilia' }]);
   assert.ok(cleanCategories([]).length > 0);
   const own = parseSellerProgram(JSON.stringify({ enabled: true, categories: ['Sneakers', 'Jerseys'] }));
-  assert.deepEqual(own.categories, ['Sneakers', 'Jerseys']);
+  assert.deepEqual(own.categories.map((entry) => entry.name), ['Sneakers', 'Jerseys']);
+});
+
+test('signed memorabilia needs who signed it and how it was authenticated', async () => {
+  const { cleanSpecifics } = await import('../app/lib/recordDetails.js');
+  const answers = { colours: ['White'], flaws: 'None', sport: 'Hockey', player: 'Gilmour', signed: 'Yes', gameUsed: 'No' };
+  const read = (extra) => (key) => ({ ...answers, ...extra })[key];
+  assert.match(cleanSpecifics('memorabilia', read({}), 'Good').problem, /Authenticated by/);
+  assert.match(cleanSpecifics('memorabilia', read({ authenticator: 'JSA' }), 'Good').problem, /Certificate/);
+  assert.equal(cleanSpecifics('memorabilia', read({ authenticator: 'Not authenticated' }), 'Good').problem, '');
+  assert.equal(cleanSpecifics('memorabilia', read({ signed: 'No', authenticator: 'JSA' }), 'Good').specifics.authenticator, '');
+  assert.match(cleanSpecifics('memorabilia', read({ player: '', authenticator: 'Not authenticated' }), 'Good').problem, /player or the team/);
+  assert.equal(cleanSpecifics('other', (key) => ({ colours: ['Red'] })[key], 'New with tags').problem, '');
+});
+
+test('seller details for the product: ships-from public, the rest admin only', async () => {
+  const { sellerProductValues, SELLER_PRODUCT_FIELDS } = await import('../app/seller-metafields.server.js');
+  const values = sellerProductValues({
+    firstName: 'Sam', lastName: 'Seller', number: 7, phone: '905', email: 's@x.ca', city: 'Hamilton', province: 'ON',
+    sellerApplication: { instagram: 'https://instagram.com/sam', facebook: '', otherSites: ['https://ebay.ca/sam'] },
+  });
+  assert.equal(values.ships_from, 'Hamilton, ON');
+  assert.equal(values.number, '#7');
+  assert.equal(values.facebook, '');
+  assert.equal(values.other_sites, 'https://ebay.ca/sam');
+  const publicOnes = SELLER_PRODUCT_FIELDS.filter((entry) => entry.storefront === 'PUBLIC_READ').map((entry) => entry.key);
+  assert.deepEqual(publicOnes, ['ships_from']);
 });

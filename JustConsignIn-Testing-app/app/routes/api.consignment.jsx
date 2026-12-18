@@ -5,6 +5,7 @@ import { consignmentLocations, resolveEnabledIds } from '../locations.server';
 import { toCountryCode } from '../lib/addressFormats';
 import { isSold } from '../lib/consignmentHelpers';
 import { SELLER_ITEM_TAGS, sellerListing, sellerSeo } from '../lib/itemFields';
+import { setSellerProductFields } from '../seller-metafields.server';
 import {
   DECLINED,
   SUBMITTED,
@@ -656,6 +657,7 @@ function mapItem(node) {
     sellerPhotoIds: savedDetails.sellerPhotoIds || [],
     shipsFrom: savedDetails.shipsFrom || '',
     parcel: savedDetails.parcel,
+    specifics: savedDetails.specifics || null,
   };
 }
 
@@ -1563,7 +1565,15 @@ export async function action({ request }) {
           sellerApplication: existing.sellerApplication,
         })),
       ]);
-      return Response.json(mapConsignor(saved));
+      const updated = mapConsignor(saved);
+      if (existing.customerId) {
+        // A seller's details travel with all their products.
+        const productIds = current.items
+          .filter((entry) => entry.consignorId === existing.id && entry.source === 'seller' && entry.shopifyProductId)
+          .map((entry) => entry.shopifyProductId);
+        await setSellerProductFields(admin, productIds, updated, session?.shop);
+      }
+      return Response.json(updated);
     }
 
     if (request.method === 'POST' && body.operation === 'importData') {
@@ -1955,7 +1965,7 @@ export async function action({ request }) {
       const edits = body.item || {};
       const title = String(edits.title ?? existing.shopifyTitle ?? existing.description ?? '').trim();
       const price = Number(edits.price ?? existing.price);
-      const productDescription = String(edits.productDescription ?? existing.productDescription ?? '').trim();
+      const productDescription = String(edits.productDescription ?? sellerListing(existing).productDescription ?? '').trim();
       if (!title) {
         return Response.json({ error: 'Enter a title.' }, { status: 400 });
       }
@@ -2051,6 +2061,7 @@ export async function action({ request }) {
         current.shop?.name,
       );
       await setPackedDimensions(admin, session, product.id, parcel, current.shop?.weightUnit);
+      await setSellerProductFields(admin, [product.id], consignor, session?.shop);
       const saved = await upsert(
         admin,
         'consignment_item',
@@ -2352,6 +2363,7 @@ export async function action({ request }) {
       const product = await syncPosProduct(admin, productSource, consignor, current.shop?.name);
       if (existing.source === 'seller') {
         await setPackedDimensions(admin, session, product.id, existing.parcel, current.shop?.weightUnit);
+        await setSellerProductFields(admin, [product.id], consignor, session?.shop);
       }
       const saved = await upsert(
         admin,

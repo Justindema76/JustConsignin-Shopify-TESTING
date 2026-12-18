@@ -310,7 +310,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
   var postDraft = null;
 
   function renderPostForm() {
-    if (!postDraft) postDraft = { files: [], category: '', title: '', brand: '', size: '', condition: '', price: '', description: '', units: state.imperial ? 'imperial' : 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
+    if (!postDraft) postDraft = { files: [], spec: {}, colours: [], category: '', title: '', brand: '', size: '', condition: '', price: '', description: '', units: state.imperial ? 'imperial' : 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
     var d = postDraft;
     function keep(el, key) {
       el.value = d[key] || '';
@@ -321,17 +321,86 @@ export const SELLER_PAGE_LIQUID = String.raw`
     var photoLabel = h('span');
     var thumbs = h('div', { class: 'jci-thumbs' });
     var title = keep(h('input', { name: 'title', required: true, maxlength: '120' }), 'title');
-    var brand = keep(h('input', { name: 'brand', maxlength: '80' }), 'brand');
+    var brand = keep(h('input', { name: 'brand', maxlength: '80', required: true }), 'brand');
     var size = keep(h('input', { name: 'size', maxlength: '40' }), 'size');
     var condition = keep(h('select', { name: 'condition', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
       state.conditions.map(function (value) { return h('option', { value: value, text: value }); })
     )), 'condition');
     var price = keep(h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true }), 'price');
     var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
-    var description = keep(h('textarea', { name: 'description', maxlength: '2000' }), 'description');
+    var description = keep(h('textarea', { name: 'description', maxlength: '2000', rows: '5', required: true }), 'description');
     var category = keep(h('select', { name: 'category', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
-      (state.itemCategories || []).map(function (name) { return h('option', { value: name, text: name }); })
+      (state.itemCategories || []).map(function (entry) { return h('option', { value: entry.name, text: entry.name }); })
     )), 'category');
+    // The extra questions depend on the kind of item the category is.
+    var extras = h('div');
+    var sizeField = field('Size', size);
+    var photoHint = h('span', { class: 'jci-hint' });
+    function kindNow() {
+      var match = (state.itemCategories || []).filter(function (entry) { return entry.name === category.value; })[0];
+      return match ? match.kind : '';
+    }
+    function isShown(def) {
+      if (!def.when) return true;
+      var value = d.spec[def.when.key] || '';
+      if (def.when.is) return def.when.is.indexOf(value) !== -1;
+      return def.when.not.indexOf(value) === -1;
+    }
+    function extraInput(def) {
+      var unit = d.units === 'imperial' ? 'in' : 'cm';
+      var label = def.label + (def.type === 'measure' ? ' (' + unit + ')' : '');
+      if (def.type === 'colours') {
+        var boxes = def.options.map(function (name) {
+          var box = h('input', { type: 'checkbox', value: name, checked: d.colours.indexOf(name) !== -1 });
+          box.addEventListener('change', function () {
+            d.colours = d.colours.filter(function (entry) { return entry !== name; });
+            if (box.checked) {
+              if (d.colours.length >= 2) { box.checked = false; return; }
+              d.colours.push(name);
+            }
+          });
+          return h('label', { class: 'jci-tag' }, [box, ' ' + name]);
+        });
+        return h('div', { class: 'jci-field' }, [h('span', {}, [label, ' ', h('span', { class: 'jci-hint', text: def.hint || '' })]), h('div', { class: 'jci-tags' }, boxes)]);
+      }
+      var el;
+      if (def.options) {
+        el = h('select', {}, [h('option', { value: '', text: 'Choose\u2026' })].concat(def.options.map(function (name) { return h('option', { value: name, text: name }); })));
+      } else if (def.type === 'textarea') {
+        el = h('textarea', { rows: '3', maxlength: String(def.max || 1000) });
+      } else if (def.type === 'money' || def.type === 'measure') {
+        el = h('input', { type: 'number', min: '0', step: '0.1', inputmode: 'decimal' });
+      } else {
+        el = h('input', { maxlength: String(def.max || 200) });
+      }
+      el.value = d.spec[def.key] || '';
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () {
+        d.spec[def.key] = el.value;
+        if (el.tagName === 'SELECT') renderExtras();
+      });
+      return h('label', { class: 'jci-field' }, [def.hint ? h('span', {}, [label, ' ', h('span', { class: 'jci-hint', text: def.hint })]) : label, el]);
+    }
+    function renderExtras() {
+      var kind = kindNow();
+      extras.textContent = '';
+      sizeField.style.display = (state.sizedKinds || []).indexOf(kind) !== -1 ? '' : 'none';
+      photoHint.textContent = (state.photoHints || {})[kind || 'other'] || '';
+      if (!kind) return;
+      var defs = (state.specifics.common || []).concat(state.specifics[kind] || []);
+      var measures = defs.filter(function (def) { return def.type === 'measure'; });
+      var children = [h('legend', { text: 'About this item' })];
+      defs.forEach(function (def) {
+        if (def.type === 'measure' || !isShown(def)) return;
+        children.push(extraInput(def));
+      });
+      if (measures.length) {
+        children.push(h('p', { class: 'jci-hint', style: 'margin:8px 0 0', text: 'Measurements: lay it flat and measure. Fill in at least one.' }));
+        children.push(h('div', { class: 'jci-grid2' }, measures.map(extraInput)));
+      }
+      extras.appendChild(h('fieldset', { class: 'jci-fieldset' }, children));
+    }
+    category.addEventListener('change', renderExtras);
+
     var parcelType = keep(h('select', { name: 'parcelType', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
       (state.parcelTypes || []).map(function (type) { return h('option', { value: type.id, text: type.label }); })
     )), 'parcelType');
@@ -373,6 +442,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
         d.units = value;
         [].forEach.call(b.parentNode.children, function (other) { other.setAttribute('aria-pressed', other === b ? 'true' : 'false'); });
         unitLabels();
+        renderExtras();
       });
       return b;
     }
@@ -413,16 +483,22 @@ export const SELLER_PAGE_LIQUID = String.raw`
       onsubmit: function (event) {
         event.preventDefault();
         var files = d.files.slice();
-        if (!files.length) { notice = { tone: 'error', text: 'Add at least one photo.' }; render(); return; }
+        if (files.length < state.minPhotos) { notice = { tone: 'error', text: 'Add at least ' + state.minPhotos + ' photos.' }; render(); return; }
         if (files.length > state.maxPhotos) { notice = { tone: 'error', text: 'Add up to ' + state.maxPhotos + ' photos.' }; render(); return; }
         var values = {
           category: category.value, title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value,
           units: d.units, parcelType: parcelType.value, length: length.value, width: width.value, height: height.value, weight: weight.value
         };
+        var kind = kindNow();
+        ((state.specifics.common || []).concat(state.specifics[kind] || [])).forEach(function (def) {
+          if (def.type !== 'colours') values[def.key] = d.spec[def.key] || '';
+        });
+        var colours = d.colours.slice();
         run(function () {
           return Promise.all(files.map(shrink)).then(function (blobs) {
             var data = new FormData();
             Object.keys(values).forEach(function (key) { data.append(key, values[key]); });
+            colours.forEach(function (name) { data.append('colours', name); });
             blobs.forEach(function (blob, index) { data.append('photos', blob, 'photo-' + (index + 1) + '.jpg'); });
             return send(data);
           }).then(function (result) { postDraft = null; return result; });
@@ -432,15 +508,19 @@ export const SELLER_PAGE_LIQUID = String.raw`
       h('div', { class: 'jci-field' }, [
         'Photos',
         h('label', { class: 'jci-photo-btn' }, [photoLabel, photos]),
-        h('span', { class: 'jci-hint', text: 'The first photo is the main one. Show the whole item, tags and any flaws.' })
+        photoHint
       ]),
       thumbs,
       field('Category', category),
       field('Title', title),
-      h('div', { class: 'jci-grid2' }, [field('Brand', brand), field('Size', size)]),
+      h('div', { class: 'jci-grid2' }, [field('Brand or maker', brand), sizeField]),
       h('div', { class: 'jci-grid2' }, [field('Condition', condition), field('Price', price)]),
       payout,
-      field('Description', description),
+      h('label', { class: 'jci-field' }, [
+        h('span', {}, ['Description ', h('span', { class: 'jci-hint', text: 'What it is, how it fits or works, its history, and anything a buyer should know.' })]),
+        description
+      ]),
+      extras,
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'Package for shipping' }),
         h('p', { class: 'jci-hint', style: 'margin:0', text: 'Pack it first, then measure and weigh the package. Shipping is priced from this, so round up if unsure.' }),
@@ -454,6 +534,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
         h('button', { class: 'jci-btn secondary', type: 'button', disabled: busy, text: 'Cancel', onclick: function () { showForm = false; postDraft = null; render(); } })
       ])
     ]);
+    renderExtras();
     return h('div', { class: 'jci-card' }, [h('h2', { text: 'Post an item' }), form]);
   }
 

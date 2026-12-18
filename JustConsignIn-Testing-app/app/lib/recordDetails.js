@@ -51,6 +51,177 @@ export function toProfileLink(kind, value) {
   return URL_PATTERN.test(entry) ? entry : '';
 }
 
+// What a seller is asked about an item depends on what kind of thing it
+// is, the way resale sites do it (Grailed, Poshmark, Depop, eBay).
+// Each store category is one of these kinds.
+export const ITEM_KINDS = [
+  { id: 'clothing', label: 'Clothing' },
+  { id: 'shoes', label: 'Shoes' },
+  { id: 'memorabilia', label: 'Sports memorabilia' },
+  { id: 'cards', label: 'Trading cards' },
+  { id: 'other', label: 'Other' },
+];
+const KIND_IDS = ITEM_KINDS.map((entry) => entry.id);
+
+export function guessKind(name) {
+  const text = String(name || '').toLowerCase();
+  if (/shoe|sneaker|boot|cleat|skate/.test(text)) return 'shoes';
+  if (/card/.test(text)) return 'cards';
+  if (/memorabilia|autograph|signed|game.?used/.test(text)) return 'memorabilia';
+  if (/cloth|apparel|jersey|shirt|hoodie|jacket|pants|dress|wear/.test(text)) return 'clothing';
+  return 'other';
+}
+
+export function kindOf(kind) {
+  return KIND_IDS.includes(kind) ? kind : 'other';
+}
+
+export const COLOURS = ['Black', 'White', 'Grey', 'Blue', 'Navy', 'Red', 'Green', 'Yellow', 'Orange', 'Purple', 'Pink', 'Brown', 'Beige', 'Gold', 'Silver', 'Multicolour'];
+const YES_NO = ['Yes', 'No'];
+const DEPARTMENTS = ['Men', 'Women', 'Unisex', 'Kids'];
+const AUTHENTICATORS = ['PSA/DNA', 'JSA', 'Beckett (BAS)', 'Fanatics', 'Upper Deck Authenticated', 'Steiner Sports', 'Other', 'Not authenticated'];
+const GRADERS = ['PSA', 'BGS (Beckett)', 'SGC', 'CGC', 'Other'];
+const SIGNED = { key: 'signed', is: ['Yes'] };
+const CERTIFIED = { key: 'authenticator', not: ['', 'Not authenticated'] };
+const GRADED = { key: 'graded', is: ['Yes'] };
+
+// type: text, textarea, select, yesno, colours, money, measure.
+// required: always asked for (when shown). when: only shown when another
+// answer matches. group 'measurements': at least one is needed.
+export const ITEM_SPECIFICS = {
+  common: [
+    { key: 'colours', label: 'Colour', type: 'colours', options: COLOURS, required: true, hint: 'Up to 2.' },
+    { key: 'flaws', label: 'Flaws', type: 'textarea', required: 'unlessNew', max: 1000, hint: 'Every flaw: stains, marks, holes, pilling, fading, scuffs, missing parts. Write "None" if there are none.' },
+    { key: 'retailPrice', label: 'Original retail price', type: 'money', hint: 'Optional.' },
+  ],
+  clothing: [
+    { key: 'department', label: 'For', type: 'select', options: DEPARTMENTS, required: true },
+    { key: 'material', label: 'Material', type: 'text', max: 80, hint: 'From the tag. Optional.' },
+    { key: 'chest', label: 'Chest, pit to pit', type: 'measure', group: 'measurements' },
+    { key: 'bodyLength', label: 'Length, collar to hem', type: 'measure', group: 'measurements' },
+    { key: 'sleeve', label: 'Sleeve', type: 'measure', group: 'measurements' },
+    { key: 'waist', label: 'Waist', type: 'measure', group: 'measurements' },
+    { key: 'inseam', label: 'Inseam', type: 'measure', group: 'measurements' },
+  ],
+  shoes: [
+    { key: 'department', label: 'For', type: 'select', options: DEPARTMENTS, required: true },
+    { key: 'sizeSystem', label: 'Size system', type: 'select', options: ['US', 'UK', 'EU', 'CA'], required: true },
+    { key: 'originalBox', label: 'Original box included', type: 'yesno', options: YES_NO, required: true },
+    { key: 'material', label: 'Material', type: 'text', max: 80, hint: 'Optional.' },
+  ],
+  memorabilia: [
+    { key: 'sport', label: 'Sport', type: 'text', max: 60, required: true },
+    { key: 'player', label: 'Player', type: 'text', max: 80, group: 'who' },
+    { key: 'team', label: 'Team', type: 'text', max: 80, group: 'who' },
+    { key: 'year', label: 'Year or season', type: 'text', max: 20, hint: 'Optional.' },
+    { key: 'signed', label: 'Signed', type: 'yesno', options: YES_NO, required: true },
+    { key: 'authenticator', label: 'Authenticated by', type: 'select', options: AUTHENTICATORS, required: true, when: SIGNED },
+    { key: 'certNumber', label: 'Certificate or sticker number', type: 'text', max: 60, required: true, when: CERTIFIED, hint: 'Also add a photo of the certificate or sticker.' },
+    { key: 'gameUsed', label: 'Game-used or game-worn', type: 'yesno', options: YES_NO, required: true },
+  ],
+  cards: [
+    { key: 'sport', label: 'Sport or game', type: 'text', max: 60, required: true },
+    { key: 'player', label: 'Player or character', type: 'text', max: 80, required: true },
+    { key: 'year', label: 'Year', type: 'text', max: 20, required: true },
+    { key: 'setName', label: 'Set', type: 'text', max: 100, required: true, hint: 'For example the brand and series printed on the card.' },
+    { key: 'cardNumber', label: 'Card number', type: 'text', max: 30, hint: 'Optional.' },
+    { key: 'graded', label: 'Graded', type: 'yesno', options: YES_NO, required: true },
+    { key: 'grader', label: 'Graded by', type: 'select', options: GRADERS, required: true, when: GRADED },
+    { key: 'grade', label: 'Grade', type: 'text', max: 10, required: true, when: GRADED },
+    { key: 'certNumber', label: 'Certificate number', type: 'text', max: 60, required: true, when: GRADED },
+    { key: 'signed', label: 'Signed', type: 'yesno', options: YES_NO, required: true },
+  ],
+  other: [],
+};
+
+// Kinds where the size box is asked for.
+export const SIZED_KINDS = ['clothing', 'shoes'];
+export const PHOTO_HINTS = {
+  clothing: 'Front, back, the tag or label, and close-ups of any flaws. The first photo is the main one.',
+  shoes: 'Both sides, top, soles, the size tag inside, the box, and any flaws. The first photo is the main one.',
+  memorabilia: 'The whole item, the signature up close, the certificate or sticker, and any flaws. The first photo is the main one.',
+  cards: 'Front and back. Graded: show the label. The first photo is the main one.',
+  other: 'The whole item from a few angles, any labels or markings, and any flaws. The first photo is the main one.',
+};
+export const MIN_PHOTOS = 3;
+
+export function specificFieldsFor(kind) {
+  return [...ITEM_SPECIFICS.common, ...(ITEM_SPECIFICS[kindOf(kind)] || [])];
+}
+
+function shown(field, values) {
+  if (!field.when) return true;
+  const value = values[field.when.key] ?? '';
+  if (field.when.is) return field.when.is.includes(value);
+  return !field.when.not.includes(value);
+}
+
+const NEW_CONDITIONS = ['New with tags', 'New without tags'];
+
+// Checks and tidies a seller's answers. read(key) returns what was sent
+// (an array for colours). Returns { specifics, problem }.
+export function cleanSpecifics(kind, read, condition) {
+  const fields = specificFieldsFor(kind);
+  const values = { kind: kindOf(kind) };
+  for (const field of fields) {
+    if (field.type === 'colours') {
+      const raw = read(field.key);
+      const list = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+        .map((entry) => String(entry).trim())
+        .filter((entry) => field.options.includes(entry));
+      values[field.key] = [...new Set(list)].slice(0, 2);
+      continue;
+    }
+    let value = String(read(field.key) ?? '').replace(/\s+$/g, '').trim();
+    if (field.type === 'money' || field.type === 'measure') {
+      const number = Number(value);
+      value = value && Number.isFinite(number) && number > 0 ? Math.round(number * 10) / 10 : '';
+    } else if (field.options) {
+      value = field.options.includes(value) ? value : '';
+    } else {
+      value = value.slice(0, field.max || 200);
+    }
+    values[field.key] = value;
+  }
+  for (const field of fields) {
+    if (!shown(field, values)) {
+      values[field.key] = field.type === 'colours' ? [] : '';
+      continue;
+    }
+    const empty = field.type === 'colours' ? values[field.key].length === 0 : values[field.key] === '';
+    const required = field.required === 'unlessNew' ? !NEW_CONDITIONS.includes(condition) : field.required === true;
+    if (required && empty) {
+      return { specifics: values, problem: field.type === 'colours' || field.options ? `Choose: ${field.label}.` : `Fill in: ${field.label}.` };
+    }
+  }
+  if (fields.some((field) => field.group === 'measurements')
+    && !fields.some((field) => field.group === 'measurements' && values[field.key] !== '')) {
+    return { specifics: values, problem: 'Add at least one measurement, measured flat.' };
+  }
+  if (fields.some((field) => field.group === 'who')
+    && !fields.some((field) => field.group === 'who' && values[field.key] !== '')) {
+    return { specifics: values, problem: 'Fill in the player or the team.' };
+  }
+  return { specifics: values, problem: '' };
+}
+
+// The answers as lines for the product description.
+export function specificsLines(specifics, money = (value) => `$${value}`) {
+  if (!specifics || typeof specifics !== 'object') return [];
+  const unit = specifics.measureUnit === 'in' ? 'in' : 'cm';
+  return specificFieldsFor(specifics.kind)
+    .filter((field) => field.key !== 'flaws')
+    .map((field) => {
+      const value = specifics[field.key];
+      if (value === '' || value == null || (Array.isArray(value) && !value.length)) return '';
+      if (field.type === 'colours') return `${field.label}: ${value.join(', ')}`;
+      if (field.type === 'measure') return `${field.label}: ${value} ${unit}`;
+      if (field.type === 'money') return `${field.label}: ${money(value)}`;
+      return `${field.label}: ${value}`;
+    })
+    .filter(Boolean);
+}
+
 // The package a seller-shipped item goes out in. Stored in cm and grams;
 // shipping prices and labels are worked out from it.
 export const PARCEL_TYPES = [
@@ -198,6 +369,7 @@ export function parseItemDetails(rawValue) {
     sellerPhotoIds: [],
     shipsFrom: '',
     parcel: cleanParcel(null),
+    specifics: null,
   };
   if (!rawValue) return fallback;
   try {
@@ -209,6 +381,7 @@ export function parseItemDetails(rawValue) {
       tags: Array.isArray(parsed.tags) ? parsed.tags : [],
       sellerPhotoIds: Array.isArray(parsed.sellerPhotoIds) ? parsed.sellerPhotoIds : [],
       parcel: cleanParcel(parsed.parcel),
+      specifics: parsed.specifics && typeof parsed.specifics === 'object' ? parsed.specifics : null,
       notes: parsed.notes || '',
     };
   } catch {
@@ -254,5 +427,6 @@ export function itemDetails(value) {
     sellerPhotoIds: Array.isArray(value.sellerPhotoIds) ? value.sellerPhotoIds.filter(Boolean) : [],
     shipsFrom: value.shipsFrom || '',
     parcel: cleanParcel(value.parcel),
+    specifics: value.specifics && typeof value.specifics === 'object' ? value.specifics : null,
   });
 }
