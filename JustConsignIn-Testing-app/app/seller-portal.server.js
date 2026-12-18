@@ -11,7 +11,9 @@ import { ensureMetaobjectsInstalled } from './metaobjects.server.js';
 import { parseSellerProgram, sellerRules } from './seller-program.server.js';
 import {
   DECLINED,
+  PARCEL_TYPES,
   SELL_CATEGORIES,
+  parcelProblem,
   SUBMITTED,
   cleanSellerApplication,
   consignorDetails,
@@ -255,6 +257,7 @@ export async function getSellerState(admin, customerId) {
     terms: sellerRules(portal.program),
     returnDays: portal.program.returnDays,
     categories: SELL_CATEGORIES,
+    parcelTypes: PARCEL_TYPES,
     conditions: CONDITIONS,
     maxPhotos: MAX_PHOTOS,
   };
@@ -417,6 +420,20 @@ export async function submitItem(admin, customerId, form) {
   if (!condition) throw new SellerError('Choose the condition.');
   if (!Number.isFinite(price) || price <= 0) throw new SellerError('Enter a price greater than $0.00.');
 
+  // Package size and weight, in the seller's units; stored in cm and grams.
+  const imperial = form.get('units') === 'imperial';
+  const toCm = (value) => Number(value) * (imperial ? 2.54 : 1);
+  const parcel = {
+    type: text(form.get('parcelType'), 20),
+    lengthCm: toCm(form.get('length')),
+    widthCm: toCm(form.get('width')),
+    heightCm: toCm(form.get('height')),
+    weightG: Number(form.get('weight')) * (imperial ? 453.59237 : 1000),
+  };
+  if (!PARCEL_TYPES.some((entry) => entry.id === parcel.type)) throw new SellerError('Choose the package type.');
+  const parcelError = parcelProblem(parcel);
+  if (parcelError) throw new SellerError(parcelError);
+
   const photos = form.getAll('photos').filter((file) => file instanceof File && file.size > 0);
   if (!photos.length) throw new SellerError('Add at least one photo.');
   if (photos.length > MAX_PHOTOS) throw new SellerError(`Add up to ${MAX_PHOTOS} photos.`);
@@ -461,6 +478,7 @@ export async function submitItem(admin, customerId, form) {
       submittedAt: new Date().toISOString(),
       sellerPhotoIds: photoIds,
       shipsFrom,
+      parcel,
     })),
   ]);
 }

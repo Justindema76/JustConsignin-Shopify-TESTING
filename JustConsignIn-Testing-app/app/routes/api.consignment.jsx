@@ -7,8 +7,10 @@ import { isSold } from '../lib/consignmentHelpers';
 import {
   DECLINED,
   SUBMITTED,
+  cleanParcel,
   consignorDetails,
   itemDetails,
+  parcelProblem,
   parseConsignorDetails,
   parseItemDetails,
 } from '../lib/recordDetails';
@@ -649,6 +651,7 @@ function mapItem(node) {
     declineReason: savedDetails.declineReason || '',
     sellerPhotoIds: savedDetails.sellerPhotoIds || [],
     shipsFrom: savedDetails.shipsFrom || '',
+    parcel: savedDetails.parcel,
   };
 }
 
@@ -1900,6 +1903,11 @@ export async function action({ request }) {
       if (!Number.isFinite(price) || price <= 0) {
         return Response.json({ error: 'Enter a price greater than $0.00.' }, { status: 400 });
       }
+      const parcel = cleanParcel(edits.parcel ?? existing.parcel);
+      const parcelError = parcelProblem(parcel);
+      if (parcelError) {
+        return Response.json({ error: parcelError }, { status: 400 });
+      }
       const photoIds = (existing.sellerPhotoIds || []).filter(Boolean);
       const tags = ['Marketplace', 'Ships from seller'];
       const listing = {
@@ -1915,6 +1923,10 @@ export async function action({ request }) {
         publishOnline: true,
         publishToPos: false,
         declineReason: '',
+        parcel,
+        // Shopify needs the weight to work out shipping at checkout.
+        weight: parcel.weightG / 1000,
+        weightUnit: 'KILOGRAMS',
       };
       // Sellers ship their own items, so they are sold online only, never at
       // the counter.

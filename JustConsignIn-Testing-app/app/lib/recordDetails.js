@@ -29,6 +29,45 @@ export function cleanSellerApplication(value) {
   };
 }
 
+// The package a seller-shipped item goes out in. Stored in cm and grams;
+// shipping prices and labels are worked out from it.
+export const PARCEL_TYPES = [
+  { id: 'envelope', label: 'Padded envelope', lengthCm: 30, widthCm: 23, heightCm: 3 },
+  { id: 'small', label: 'Small box', lengthCm: 25, widthCm: 20, heightCm: 10 },
+  { id: 'medium', label: 'Medium box', lengthCm: 40, widthCm: 30, heightCm: 20 },
+  { id: 'large', label: 'Large box', lengthCm: 60, widthCm: 40, heightCm: 40 },
+  { id: 'custom', label: 'My own size' },
+];
+export const PARCEL_LIMITS = { maxSideCm: 200, minWeightG: 10, maxWeightG: 30000 };
+
+export function cleanParcel(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const number = (entry, digits) => {
+    const parsed = Number(entry);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 10 ** digits) / 10 ** digits : 0;
+  };
+  return {
+    type: PARCEL_TYPES.some((entry) => entry.id === source.type) ? source.type : '',
+    lengthCm: number(source.lengthCm, 1),
+    widthCm: number(source.widthCm, 1),
+    heightCm: number(source.heightCm, 1),
+    weightG: number(source.weightG, 0),
+  };
+}
+
+// Why a parcel can't be shipped, or '' when it's fine.
+export function parcelProblem(parcel) {
+  const value = cleanParcel(parcel);
+  if (!value.lengthCm || !value.widthCm || !value.heightCm) return 'Enter the package length, width and height.';
+  if (Math.max(value.lengthCm, value.widthCm, value.heightCm) > PARCEL_LIMITS.maxSideCm) {
+    return 'The package is too big to ship (longest side over 200 cm).';
+  }
+  if (!value.weightG) return 'Enter the package weight.';
+  if (value.weightG < PARCEL_LIMITS.minWeightG) return 'The weight looks too low. Weigh it packed, in the box.';
+  if (value.weightG > PARCEL_LIMITS.maxWeightG) return 'The package is too heavy to ship (over 30 kg).';
+  return '';
+}
+
 export function isSellerSubmission(item) {
   return item?.status === SUBMITTED || item?.status === DECLINED;
 }
@@ -113,6 +152,7 @@ export function parseItemDetails(rawValue) {
     declineReason: '',
     sellerPhotoIds: [],
     shipsFrom: '',
+    parcel: cleanParcel(null),
   };
   if (!rawValue) return fallback;
   try {
@@ -123,6 +163,7 @@ export function parseItemDetails(rawValue) {
       ...parsed,
       tags: Array.isArray(parsed.tags) ? parsed.tags : [],
       sellerPhotoIds: Array.isArray(parsed.sellerPhotoIds) ? parsed.sellerPhotoIds : [],
+      parcel: cleanParcel(parsed.parcel),
       notes: parsed.notes || '',
     };
   } catch {
@@ -167,5 +208,6 @@ export function itemDetails(value) {
     declineReason: value.declineReason || '',
     sellerPhotoIds: Array.isArray(value.sellerPhotoIds) ? value.sellerPhotoIds.filter(Boolean) : [],
     shipsFrom: value.shipsFrom || '',
+    parcel: cleanParcel(value.parcel),
   });
 }

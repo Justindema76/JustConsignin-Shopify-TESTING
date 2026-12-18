@@ -59,6 +59,10 @@ export const SELLER_PAGE_LIQUID = String.raw`
   .jci-thumb { position: relative; }
   .jci-thumb button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 999px; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
   .jci-photo-btn { position: relative; display: flex; align-items: center; justify-content: center; min-height: 64px; padding: 12px; border: 2px dashed rgba(0,0,0,.3); border-radius: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+  .jci-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .jci-units { display: inline-flex; border: 1px solid rgba(0,0,0,.3); border-radius: 10px; overflow: hidden; }
+  .jci-units button { font: inherit; font-size: 15px; min-height: 40px; padding: 6px 14px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .jci-units button[aria-pressed=true] { background: #111; color: #fff; }
   .jci-photo-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .jci-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
   .jci-chip { min-height: 40px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(0,0,0,.25); background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
@@ -295,7 +299,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
   var postDraft = null;
 
   function renderPostForm() {
-    if (!postDraft) postDraft = { files: [], title: '', brand: '', size: '', condition: '', price: '', description: '', shipsFrom: '' };
+    if (!postDraft) postDraft = { files: [], title: '', brand: '', size: '', condition: '', price: '', description: '', units: 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
     var d = postDraft;
     function keep(el, key) {
       el.value = d[key] || '';
@@ -314,7 +318,52 @@ export const SELLER_PAGE_LIQUID = String.raw`
     var price = keep(h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true }), 'price');
     var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
     var description = keep(h('textarea', { name: 'description', maxlength: '2000', placeholder: 'Anything a buyer should know: flaws, measurements, history.' }), 'description');
-    var shipsFrom = keep(h('input', { name: 'shipsFrom', maxlength: '120', placeholder: 'City, Province' }), 'shipsFrom');
+    var parcelType = keep(h('select', { name: 'parcelType', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
+      (state.parcelTypes || []).map(function (type) { return h('option', { value: type.id, text: type.label }); })
+    )), 'parcelType');
+    var length = keep(h('input', { name: 'length', type: 'number', min: '1', step: '0.1', inputmode: 'decimal', required: true, 'aria-label': 'Length' }), 'length');
+    var width = keep(h('input', { name: 'width', type: 'number', min: '1', step: '0.1', inputmode: 'decimal', required: true, 'aria-label': 'Width' }), 'width');
+    var height = keep(h('input', { name: 'height', type: 'number', min: '0.5', step: '0.1', inputmode: 'decimal', required: true, 'aria-label': 'Height' }), 'height');
+    var weight = keep(h('input', { name: 'weight', type: 'number', min: '0.01', step: '0.01', inputmode: 'decimal', required: true }), 'weight');
+    var sizeLabel = h('span');
+    var weightLabel = h('span');
+
+    function round(value) { return String(Math.round(value * 10) / 10); }
+    // Box presets fill in the size; sellers can still change it.
+    function fillPreset() {
+      var preset = (state.parcelTypes || []).filter(function (type) { return type.id === parcelType.value; })[0];
+      if (!preset || !preset.lengthCm) return;
+      var k = d.units === 'imperial' ? 1 / 2.54 : 1;
+      d.length = length.value = round(preset.lengthCm * k);
+      d.width = width.value = round(preset.widthCm * k);
+      d.height = height.value = round(preset.heightCm * k);
+    }
+    parcelType.addEventListener('change', fillPreset);
+    function unitLabels() {
+      var imperial = d.units === 'imperial';
+      sizeLabel.textContent = 'Length \u00d7 width \u00d7 height (' + (imperial ? 'inches' : 'cm') + ')';
+      weightLabel.textContent = 'Weight, packed (' + (imperial ? 'lb' : 'kg') + ')';
+    }
+    function unitButton(value, text) {
+      var b = h('button', { type: 'button', text: text, 'aria-pressed': d.units === value ? 'true' : 'false' });
+      b.addEventListener('click', function () {
+        if (d.units === value) return;
+        // Convert what's typed so switching units doesn't change the package.
+        var toImperial = value === 'imperial';
+        [[length, 'length'], [width, 'width'], [height, 'height']].forEach(function (pair) {
+          var n = Number(pair[0].value);
+          if (n > 0) d[pair[1]] = pair[0].value = round(toImperial ? n / 2.54 : n * 2.54);
+        });
+        var w = Number(weight.value);
+        if (w > 0) d.weight = weight.value = String(Math.round((toImperial ? w * 2.20462 : w / 2.20462) * 100) / 100);
+        d.units = value;
+        [].forEach.call(b.parentNode.children, function (other) { other.setAttribute('aria-pressed', other === b ? 'true' : 'false'); });
+        unitLabels();
+      });
+      return b;
+    }
+    var units = h('div', { class: 'jci-units', role: 'group', 'aria-label': 'Units' }, [unitButton('metric', 'cm / kg'), unitButton('imperial', 'in / lb')]);
+    unitLabels();
 
     function showPhotos() {
       thumbs.textContent = '';
@@ -352,7 +401,10 @@ export const SELLER_PAGE_LIQUID = String.raw`
         var files = d.files.slice();
         if (!files.length) { notice = { tone: 'error', text: 'Add at least one photo.' }; render(); return; }
         if (files.length > state.maxPhotos) { notice = { tone: 'error', text: 'Add up to ' + state.maxPhotos + ' photos.' }; render(); return; }
-        var values = { title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value, shipsFrom: shipsFrom.value };
+        var values = {
+          title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value,
+          units: d.units, parcelType: parcelType.value, length: length.value, width: width.value, height: height.value, weight: weight.value
+        };
         run(function () {
           return Promise.all(files.map(shrink)).then(function (blobs) {
             var data = new FormData();
@@ -374,7 +426,14 @@ export const SELLER_PAGE_LIQUID = String.raw`
       h('div', { class: 'jci-grid2' }, [field('Condition', condition), field('Price', price)]),
       payout,
       field('Description', description),
-      field('Ships from', shipsFrom),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'Package for shipping' }),
+        h('p', { class: 'jci-hint', style: 'margin:0', text: 'Pack it first, then measure and weigh the package. Shipping is priced from this, so round up if unsure.' }),
+        units,
+        field('Package', parcelType),
+        h('div', { class: 'jci-field' }, [sizeLabel, h('div', { class: 'jci-grid3' }, [length, width, height])]),
+        h('label', { class: 'jci-field' }, [weightLabel, weight])
+      ]),
       h('div', { class: 'jci-actions' }, [
         h('button', { class: 'jci-btn', type: 'submit', disabled: busy, text: busy ? 'Sending\u2026 (photos can take a moment)' : 'Send for approval' }),
         h('button', { class: 'jci-btn secondary', type: 'button', disabled: busy, text: 'Cancel', onclick: function () { showForm = false; postDraft = null; render(); } })

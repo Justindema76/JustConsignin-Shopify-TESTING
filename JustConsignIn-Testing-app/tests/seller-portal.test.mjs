@@ -99,9 +99,11 @@ function field(record, key) {
   return record.fields.find((entry) => entry.key === key)?.value;
 }
 
+const BOX = { parcelType: 'medium', length: '40', width: '30', height: '20', weight: '1.2' };
+
 function photoForm(values, photoCount = 1) {
   const form = new FormData();
-  Object.entries(values).forEach(([key, value]) => form.append(key, value));
+  Object.entries({ ...BOX, ...values }).forEach(([key, value]) => form.append(key, value));
   for (let index = 0; index < photoCount; index += 1) {
     form.append('photos', new File(['jpeg-bytes'], `p${index}.jpg`, { type: 'image/jpeg' }));
   }
@@ -211,6 +213,7 @@ test('an approved seller posts an item that waits for approval', async () => {
   assert.equal(details.source, 'seller');
   assert.equal(details.sellerPhotoIds.length, 2);
   assert.equal(field(item, 'photo'), details.sellerPhotoIds[0]);
+  assert.deepEqual(details.parcel, { type: 'medium', lengthCm: 40, widthCm: 30, heightCm: 20, weightG: 1200 });
 
   const state = await getSellerState(store.admin, '111');
   assert.equal(state.totals.waiting, 1);
@@ -230,6 +233,10 @@ test('posting checks the seller, the photos and the details', async () => {
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5' }, 7)), /up to 6/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Mint??', price: '5' })), /condition/);
   await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '0' })), /price/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', parcelType: '' })), /package type/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', height: '' })), /length, width and height/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', weight: '' })), /weight/);
+  await assert.rejects(submitItem(store.admin, '111', photoForm({ title: 'X', condition: 'Good', price: '5', weight: '45' })), /too heavy/);
   await assert.rejects(submitItem(store.admin, '222', photoForm({ title: 'X', condition: 'Good', price: '5' })), /not active/);
   assert.equal(store.records.consignment_item.size, 0);
 });
@@ -272,4 +279,15 @@ test('a seller only sees and removes their own items, and only while waiting or 
   await withdrawItem(store.admin, '111', '7-002');
   assert.equal(store.records.consignment_item.has('7-002'), false);
   assert.equal(store.records.consignment_item.has('8-001'), true);
+});
+
+test('a seller can give the package in inches and pounds', async () => {
+  const store = fakeStore({ consignors: [approvedSeller()] });
+  await submitItem(store.admin, '111', photoForm({
+    title: 'Cleats', condition: 'Good', price: '60',
+    units: 'imperial', parcelType: 'custom', length: '14', width: '10', height: '5', weight: '2',
+  }));
+  const [item] = store.records.consignment_item.values();
+  const { parcel } = parseItemDetails(field(item, 'notes'));
+  assert.deepEqual(parcel, { type: 'custom', lengthCm: 35.6, widthCm: 25.4, heightCm: 12.7, weightG: 907 });
 });

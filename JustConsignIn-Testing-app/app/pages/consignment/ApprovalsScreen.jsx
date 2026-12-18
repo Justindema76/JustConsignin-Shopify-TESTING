@@ -80,6 +80,15 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
   const [title, setTitle] = useState(item.shopifyTitle || item.description || '');
   const [price, setPrice] = useState(String(item.shopifyPrice || item.price || ''));
   const [description, setDescription] = useState(item.productDescription || '');
+  const parcel = item.parcel || {};
+  const [box, setBox] = useState({
+    lengthCm: parcel.lengthCm ? String(parcel.lengthCm) : '',
+    widthCm: parcel.widthCm ? String(parcel.widthCm) : '',
+    heightCm: parcel.heightCm ? String(parcel.heightCm) : '',
+    weightKg: parcel.weightG ? String(parcel.weightG / 1000) : '',
+  });
+  const setBoxValue = (key) => (event) => setBox((current) => ({ ...current, [key]: event.target.value }));
+  const boxReady = ['lengthCm', 'widthCm', 'heightCm', 'weightKg'].every((key) => Number(box[key]) > 0);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -136,6 +145,18 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
           <input className="consignment-input" type="number" min="1" step="0.01" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
         </label>
       </div>
+      <div className="consignment-field">
+        <span className="consignment-label">
+          Package{parcel.type ? ` (${parcel.type === 'custom' ? 'seller\'s own size' : parcel.type})` : ''}: length × width × height in cm, weight in kg
+        </span>
+        <div className="consignment-approval-parcel">
+          {[['lengthCm', 'L'], ['widthCm', 'W'], ['heightCm', 'H']].map(([key, label]) => (
+            <input key={key} className="consignment-input" type="number" min="0.5" step="0.1" inputMode="decimal" aria-label={label} placeholder={label} value={box[key]} onChange={setBoxValue(key)} />
+          ))}
+          <input className="consignment-input" type="number" min="0.01" step="0.01" inputMode="decimal" aria-label="Weight in kg" placeholder="kg" value={box.weightKg} onChange={setBoxValue('weightKg')} />
+        </div>
+        {!boxReady && <span className="consignment-approval-meta">Shipping can't be priced without the package size and weight.</span>}
+      </div>
       <label className="consignment-field">
         <span className="consignment-label">Description</span>
         <textarea className="consignment-textarea" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} />
@@ -178,8 +199,19 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
           <button
             type="button"
             className="consignment-btn"
-            disabled={busy || !tier2Enabled || !title.trim() || !(priceNumber > 0)}
-            onClick={() => run(() => onApprove(item.id, { title: title.trim(), price: priceNumber, productDescription: description }))}
+            disabled={busy || !tier2Enabled || !title.trim() || !(priceNumber > 0) || !boxReady}
+            onClick={() => run(() => onApprove(item.id, {
+              title: title.trim(),
+              price: priceNumber,
+              productDescription: description,
+              parcel: {
+                type: parcel.type || 'custom',
+                lengthCm: Number(box.lengthCm),
+                widthCm: Number(box.widthCm),
+                heightCm: Number(box.heightCm),
+                weightG: Number(box.weightKg) * 1000,
+              },
+            }))}
           >
             <Check size={16} /> {busy ? 'Listing…' : 'Approve and list'}
           </button>

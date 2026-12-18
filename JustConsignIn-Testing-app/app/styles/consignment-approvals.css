@@ -89,3 +89,9 @@
 }
 .consignment-approval-answers dt { font-weight: 600; opacity: 0.75; }
 .consignment-approval-answers dd { margin: 0; overflow-wrap: anywhere; }
+
+.consignment-approval-parcel {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
