@@ -19,6 +19,9 @@ export const SELLER_PROGRAM_DEFAULTS = {
   terms: '', // blank means the standard rules below
   // The categories sellers choose from, set by the store.
   categories: SELL_CATEGORIES.map((name) => ({ name, kind: guessKind(name) })),
+  // The Shopify location seller items are stocked at. It should have local
+  // pickup off, since sellers ship their own items. Blank: not chosen yet.
+  sellerLocationId: '',
 };
 
 // Each category has a name and a kind (clothing, shoes, ...), which decides
@@ -100,6 +103,7 @@ export function cleanSellerProgram(input = {}) {
     returnDays: wholeNumber(input.returnDays, 0, 60, SELLER_PROGRAM_DEFAULTS.returnDays),
     terms: String(input.terms || '').trim() === DEFAULT_SELLER_RULES ? '' : String(input.terms || '').slice(0, 8000),
     categories: cleanCategories(input.categories),
+    sellerLocationId: /^gid:\/\/shopify\/Location\/\d+$/.test(String(input.sellerLocationId || '')) ? String(input.sellerLocationId) : '',
   };
 }
 

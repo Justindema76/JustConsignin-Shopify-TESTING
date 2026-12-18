@@ -293,6 +293,18 @@ export default function ApprovalsScreen({
             </div>
           </section>
         )}
+        {sellerProgram?.enabled && !sellerProgram.sellerLocationId && (
+          <section className="consignment-card consignment-approval-card">
+            <h3>Choose where seller items are stocked</h3>
+            <p className="consignment-approval-meta">
+              Seller items are stocked at your store right now, so buyers are offered pickup for items you don't have.
+              In Settings, under Sell with us, choose a location with local pickup off.
+            </p>
+            <div className="consignment-approval-actions">
+              <button type="button" className="consignment-btn" onClick={onOpenSettings}>Open Settings</button>
+            </div>
+          </section>
+        )}
 
         <h2 className="consignment-section-title"><UserPlus size={17} /> New sellers ({pending.length})</h2>
         {pending.length === 0

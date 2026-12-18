@@ -6,6 +6,7 @@ import { toCountryCode } from '../lib/addressFormats';
 import { isSold } from '../lib/consignmentHelpers';
 import { SELLER_ITEM_TAGS, sellerListing, sellerSeo } from '../lib/itemFields';
 import { setSellerProductFields } from '../seller-metafields.server';
+import { moveSellerStock } from '../seller-stock.server';
 import {
   DECLINED,
   SUBMITTED,
@@ -2061,6 +2062,9 @@ export async function action({ request }) {
           ...existing,
           ...listing,
           media,
+          // New seller products are stocked at the seller location (no
+          // pickup) when the store has chosen one.
+          locationId: current.sellerProgram?.sellerLocationId || existing.locationId,
           publishMeta: false,
           shopifyStatus: sent.shopifyStatus === 'DRAFT' ? 'DRAFT' : 'ACTIVE',
         },
@@ -2069,6 +2073,10 @@ export async function action({ request }) {
       );
       await setPackedDimensions(admin, session, product.id, parcel, current.shop?.weightUnit);
       await setSellerProductFields(admin, [product.id], consignor, session?.shop);
+      if (current.sellerProgram?.sellerLocationId) {
+        const moved = await moveSellerStock(admin, product.id, current.sellerProgram.sellerLocationId);
+        if (moved.moved || moved.reason === 'already there') product.locationId = current.sellerProgram.sellerLocationId;
+      }
       const saved = await upsert(
         admin,
         'consignment_item',
@@ -2359,6 +2367,7 @@ export async function action({ request }) {
       }
       productSource.shopifyPrice = sellPrice;
       if (existing.source === 'seller') {
+        if (current.sellerProgram?.sellerLocationId) productSource.locationId = current.sellerProgram.sellerLocationId;
         // Sellers ship their own items: online only, never at the counter,
         // and they keep the tags that mark them as seller-shipped.
         productSource.publishToPos = false;
@@ -2371,6 +2380,10 @@ export async function action({ request }) {
       if (existing.source === 'seller') {
         await setPackedDimensions(admin, session, product.id, existing.parcel, current.shop?.weightUnit);
         await setSellerProductFields(admin, [product.id], consignor, session?.shop);
+        if (current.sellerProgram?.sellerLocationId) {
+          const moved = await moveSellerStock(admin, product.id, current.sellerProgram.sellerLocationId);
+          if (moved.moved || moved.reason === 'already there') product.locationId = current.sellerProgram.sellerLocationId;
+        }
       }
       const saved = await upsert(
         admin,

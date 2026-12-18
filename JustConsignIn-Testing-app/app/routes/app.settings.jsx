@@ -11,6 +11,7 @@ import {
   saveConsignmentLocations,
 } from '../locations.server';
 import { DEFAULT_SELLER_RULES, getSellerProgram, saveSellerProgram } from '../seller-program.server';
+import { getStockLocations, moveAllSellerStock } from '../seller-stock.server';
 import Header from '../components/consignment/Header';
 import '../styles/consignment-global.css';
 import '../styles/consignment-forms.css';
@@ -31,7 +32,11 @@ export const loader = async ({ request }) => {
 
   let sellerProgram = null;
   try {
-    sellerProgram = { ...(await getSellerProgram(admin)), defaultRules: DEFAULT_SELLER_RULES };
+    sellerProgram = {
+      ...(await getSellerProgram(admin)),
+      defaultRules: DEFAULT_SELLER_RULES,
+      stockLocations: await getStockLocations(admin),
+    };
   } catch (error) {
     console.error('Could not load seller settings', error);
   }
@@ -45,12 +50,18 @@ export const action = async ({ request }) => {
 
   if (formData.get('intent') === 'save-seller-program') {
     try {
+      const before = (await getSellerProgram(admin)).settings;
       const settings = await saveSellerProgram(
         admin,
         String(formData.get('shopId') || ''),
         JSON.parse(String(formData.get('settings') || '{}')),
       );
-      return { ok: true, intent: 'save-seller-program', settings };
+      // A new seller location: move the seller items already listed there.
+      let moved = null;
+      if (settings.sellerLocationId && settings.sellerLocationId !== before.sellerLocationId) {
+        moved = await moveAllSellerStock(admin, settings.sellerLocationId).catch(() => null);
+      }
+      return { ok: true, intent: 'save-seller-program', settings, moved };
     } catch (error) {
       console.error('Could not save seller settings', error);
       return { ok: false, intent: 'save-seller-program', error: 'Could not save. Please try again.' };
@@ -137,6 +148,42 @@ function CategoryListEditor({ categories, disabled, onChange }) {
         <button type="button" className="consignment-btn" disabled={disabled || !draft.trim()} onClick={add}>Add category</button>
       </div>
     </div>
+  );
+}
+
+// Seller items must be stocked somewhere with no local pickup, or the store
+// would offer pickup for things it doesn't have.
+function SellerLocationPicker({ locations, value, disabled, onChange }) {
+  if (!locations) {
+    return <p className="consignment-form-help" style={{ marginTop: 12 }}>Could not load your Shopify locations. Reload to try again.</p>;
+  }
+  const chosen = locations.find((entry) => entry.id === value);
+  const noPickup = locations.filter((entry) => !entry.pickup);
+  return (
+    <label className="consignment-form-field" style={{ marginTop: 12 }}>
+      <span className="consignment-label">Stock seller items at</span>
+      <select className="consignment-select" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Choose a location…</option>
+        {locations.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.name}{entry.pickup ? ' (offers local pickup)' : ''}
+          </option>
+        ))}
+      </select>
+      {(!chosen || chosen.pickup) && (
+        <p className="consignment-form-help" style={{ color: '#b42318' }}>
+          {chosen
+            ? `${chosen.name} offers local pickup, so buyers would be offered pickup for items you don't have.`
+            : 'Until you choose, seller items are stocked at your store and buyers are offered pickup there.'}
+          {noPickup.length === 0
+            ? ' In Shopify, go to Settings, then Locations, add a location for seller items with local pickup left off, then reload this page and choose it.'
+            : ' Choose a location with no local pickup.'}
+        </p>
+      )}
+      {chosen && !chosen.pickup && (
+        <p className="consignment-form-help">Seller items are stocked here, so buyers only get shipping for them.</p>
+      )}
+    </label>
   );
 }
 
@@ -254,6 +301,19 @@ function SellerProgramSection({ sellerProgram }) {
             <p className="consignment-form-help">The return window. Shown in the seller rules.</p>
           </label>
         </div>
+
+        <SellerLocationPicker
+          locations={sellerProgram.stockLocations}
+          value={settings.sellerLocationId || ''}
+          disabled={isSaving}
+          onChange={(value) => update('sellerLocationId', value)}
+        />
+        {fetcher.data?.intent === 'save-seller-program' && fetcher.data.moved && (fetcher.data.moved.moved > 0 || fetcher.data.moved.skipped > 0) && (
+          <p className="consignment-form-help">
+            Moved {fetcher.data.moved.moved} listed seller item{fetcher.data.moved.moved === 1 ? '' : 's'} to the new location.
+            {fetcher.data.moved.skipped > 0 ? ` ${fetcher.data.moved.skipped} could not be moved (sold or on an order).` : ''}
+          </p>
+        )}
 
         <CategoryListEditor
           categories={settings.categories || []}

@@ -419,3 +419,39 @@ test('Shopify category is picked only on an exact name match', async () => {
   assert.deepEqual(shopifyCategorySearches('Shoes', 'shoes'), ['Shoes']);
   assert.deepEqual(shopifyCategorySearches('Accessories', 'other'), ['Accessories']);
 });
+
+test('seller location: saved only as a Shopify location id, used only when active', async () => {
+  const { parseSellerProgram } = await import('../app/seller-program.server.js');
+  const { sellerStockLocation } = await import('../app/seller-stock.server.js');
+  assert.equal(parseSellerProgram(JSON.stringify({ sellerLocationId: 'gid://shopify/Location/42' })).sellerLocationId, 'gid://shopify/Location/42');
+  assert.equal(parseSellerProgram(JSON.stringify({ sellerLocationId: 'Hamilton' })).sellerLocationId, '');
+  assert.equal(parseSellerProgram(null).sellerLocationId, '');
+  const program = { sellerLocationId: 'gid://shopify/Location/42' };
+  assert.equal(sellerStockLocation(program, [{ id: 'gid://shopify/Location/42', isActive: false }]), null);
+  assert.equal(sellerStockLocation(program, [{ id: 'gid://shopify/Location/42', isActive: true }]).id, 'gid://shopify/Location/42');
+});
+
+test('moving seller stock: zeroes the old store, stocks the seller location, takes the old store off', async () => {
+  const { moveSellerStock } = await import('../app/seller-stock.server.js');
+  const calls = [];
+  const admin = {
+    graphql: async (query, { variables } = {}) => {
+      calls.push({ query, variables });
+      const json = (data) => ({ json: async () => ({ data }) });
+      if (query.includes('SellerStockLevels')) {
+        return json({ product: { variants: { nodes: [{ inventoryItem: { id: 'gid://shopify/InventoryItem/1', inventoryLevels: { nodes: [
+          { id: 'L-ham', location: { id: 'gid://shopify/Location/1' }, quantities: [{ name: 'available', quantity: 1 }, { name: 'committed', quantity: 0 }, { name: 'on_hand', quantity: 1 }] },
+        ] } } }] } } });
+      }
+      if (query.includes('SellerStockActivate')) return json({ inventoryActivate: { inventoryLevel: { id: 'L-new' }, userErrors: [] } });
+      if (query.includes('SellerStockSet')) return json({ inventorySetQuantities: { inventoryAdjustmentGroup: { id: 'g' }, userErrors: [] } });
+      if (query.includes('SellerStockDeactivate')) return json({ inventoryDeactivate: { userErrors: [] } });
+      throw new Error('unexpected');
+    },
+  };
+  const result = await moveSellerStock(admin, 'gid://shopify/Product/9', 'gid://shopify/Location/2');
+  assert.equal(result.moved, true);
+  const set = calls.find((call) => call.query.includes('SellerStockSet')).variables.input.quantities;
+  assert.deepEqual(set.map((entry) => [entry.locationId, entry.quantity]), [['gid://shopify/Location/2', 1], ['gid://shopify/Location/1', 0]]);
+  assert.equal(calls.find((call) => call.query.includes('SellerStockDeactivate')).variables.inventoryLevelId, 'L-ham');
+});
