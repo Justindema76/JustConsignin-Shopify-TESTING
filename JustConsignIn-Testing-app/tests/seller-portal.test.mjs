@@ -305,3 +305,26 @@ test('social profiles become links', async () => {
   assert.equal(toProfileLink('facebook', 'sam.seller'), 'https://facebook.com/sam.seller');
   assert.equal(toProfileLink('facebook', 'Sam Seller'), '');
 });
+
+test('saved seller and item details keep every field when saved again', async () => {
+  const rd = await import('../app/lib/recordDetails.js');
+  const seller = {
+    address: '1 Main St', city: 'Hamilton', province: 'ON', postalCode: 'L8P 1A1', country: 'Canada',
+    customerId: '111', sellerStatus: 'approved', sellerAppliedAt: '2026-12-17T00:00:00Z',
+    sellerApplication: {
+      payoutEmail: 'pay@x.ca', categories: ['Shoes'], categoryNote: 'note', link: '',
+      instagram: 'https://instagram.com/a', facebook: 'https://facebook.com/a',
+      otherSites: ['https://ebay.ca/a'], agreedAt: '2026-12-17T00:00:00Z',
+    },
+  };
+  const sellerAgain = rd.parseConsignorDetails(rd.consignorDetails(rd.parseConsignorDetails(rd.consignorDetails(seller))));
+  for (const key of Object.keys(seller)) assert.deepEqual(sellerAgain[key], seller[key], key);
+
+  const item = {
+    source: 'seller', submittedAt: '2026-12-17T00:00:00Z', declineReason: '', shipsFrom: '',
+    sellerPhotoIds: ['gid://shopify/MediaImage/1'],
+    parcel: { type: 'small', lengthCm: 25, widthCm: 20, heightCm: 10, weightG: 800 },
+  };
+  const itemAgain = rd.parseItemDetails(rd.itemDetails(rd.parseItemDetails(rd.itemDetails(item))));
+  for (const key of Object.keys(item)) assert.deepEqual(itemAgain[key], item[key], key);
+});
