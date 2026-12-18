@@ -176,7 +176,6 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
               rows={2}
               maxLength={500}
               value={reason}
-              placeholder="e.g. Please add a photo of the tag."
               onChange={(event) => setReason(event.target.value)}
             />
           </label>

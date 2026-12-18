@@ -277,8 +277,8 @@ export const SELLER_PAGE_LIQUID = String.raw`
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'What you sell' }),
         h('div', { class: 'jci-tags' }, categoryBoxes),
-        field(label('Tell us more', 'optional'), input('categoryNote', { placeholder: 'e.g. vintage NHL jerseys, signed cards' })),
-        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'instagram.com/yourname' }))
+        field(label('Tell us more', 'optional'), input('categoryNote')),
+        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false' }))
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'Seller rules' }),
@@ -309,7 +309,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
     var photos = h('input', { type: 'file', name: 'photos', accept: 'image/*', multiple: true, 'aria-label': 'Add photos' });
     var photoLabel = h('span');
     var thumbs = h('div', { class: 'jci-thumbs' });
-    var title = keep(h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Curtis Joseph Leafs jersey' }), 'title');
+    var title = keep(h('input', { name: 'title', required: true, maxlength: '120' }), 'title');
     var brand = keep(h('input', { name: 'brand', maxlength: '80' }), 'brand');
     var size = keep(h('input', { name: 'size', maxlength: '40' }), 'size');
     var condition = keep(h('select', { name: 'condition', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
@@ -317,7 +317,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
     )), 'condition');
     var price = keep(h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true }), 'price');
     var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
-    var description = keep(h('textarea', { name: 'description', maxlength: '2000', placeholder: 'Anything a buyer should know: flaws, measurements, history.' }), 'description');
+    var description = keep(h('textarea', { name: 'description', maxlength: '2000' }), 'description');
     var parcelType = keep(h('select', { name: 'parcelType', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
       (state.parcelTypes || []).map(function (type) { return h('option', { value: type.id, text: type.label }); })
     )), 'parcelType');
