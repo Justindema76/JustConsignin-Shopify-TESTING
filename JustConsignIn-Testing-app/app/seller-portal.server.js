@@ -26,6 +26,8 @@ import {
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const CONDITIONS = ['New with tags', 'Like new', 'Good', 'Fair'];
+// Items use the same categories as the store's own items.
+import { CATEGORIES as ITEM_CATEGORIES } from './lib/itemFields.js';
 
 const PORTAL_QUERY = `#graphql
   query SellerPortal {
@@ -260,6 +262,7 @@ export async function getSellerState(admin, customerId) {
     categories: SELL_CATEGORIES,
     parcelTypes: PARCEL_TYPES,
     conditions: CONDITIONS,
+    itemCategories: ITEM_CATEGORIES,
     maxPhotos: MAX_PHOTOS,
   };
   if (!seller) return { ...base, seller: null };
@@ -430,7 +433,9 @@ export async function submitItem(admin, customerId, form) {
   const size = text(form.get('size'), 40);
   const condition = CONDITIONS.includes(form.get('condition')) ? form.get('condition') : '';
   const description = text(form.get('description'), 2000);
-  const shipsFrom = text(form.get('shipsFrom'), 120);
+  const category = ITEM_CATEGORIES.includes(form.get('category')) ? form.get('category') : '';
+  if (!category) throw new SellerError('Choose a category.');
+  const shipsFrom = [seller.details.city, seller.details.province].filter(Boolean).join(', ');
   const price = Math.round(Number(form.get('price')) * 100) / 100;
   if (!title) throw new SellerError('Enter a title.');
   if (!condition) throw new SellerError('Choose the condition.');
@@ -473,6 +478,7 @@ export async function submitItem(admin, customerId, form) {
     field('item_number', itemNumber),
     field('consignor', seller.id),
     field('description', title),
+    field('category', category),
     field('size', size),
     field('condition', condition),
     field('price', price.toFixed(2)),

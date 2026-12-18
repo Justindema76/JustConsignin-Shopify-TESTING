@@ -2236,6 +2236,15 @@ export async function action({ request }) {
         );
       }
       productSource.shopifyPrice = sellPrice;
+      if (existing.source === 'seller') {
+        // Sellers ship their own items: online only, never at the counter,
+        // and they keep the tags that mark them as seller-shipped.
+        productSource.publishToPos = false;
+        productSource.publishOnline = true;
+        const tags = String(productSource.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+        for (const tag of ['Marketplace', 'Ships from seller']) if (!tags.includes(tag)) tags.push(tag);
+        productSource.tags = tags.join(', ');
+      }
       const product = await syncPosProduct(admin, productSource, consignor, current.shop?.name);
       const saved = await upsert(
         admin,

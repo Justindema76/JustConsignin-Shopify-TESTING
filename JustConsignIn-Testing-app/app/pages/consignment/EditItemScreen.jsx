@@ -49,6 +49,12 @@ function LockedTab({ title }) {
   );
 }
 
+function formatParcel(parcel) {
+  if (!parcel || !parcel.lengthCm || !parcel.weightG) return 'Not given';
+  const kg = parcel.weightG / 1000;
+  return `${parcel.lengthCm} × ${parcel.widthCm} × ${parcel.heightCm} cm, ${kg < 1 ? `${parcel.weightG} g` : `${kg} kg`}`;
+}
+
 export default function EditItemScreen({
   item,
   consignor = null,
@@ -115,8 +121,9 @@ export default function EditItemScreen({
     shopifyHandle: item.shopifyProductHandle || item.shopifyHandle || '',
     seoTitle: item.seoTitle || '',
     seoDescription: item.seoDescription || '',
-    publishToPos: true,
-    publishOnline: item.publishOnline === true,
+    // Seller-shipped items are sold online only.
+    publishToPos: item.source !== 'seller',
+    publishOnline: item.source === 'seller' || item.publishOnline === true,
     publishMeta: false,
   });
   const [tab, setTab] = useState('details');
@@ -429,6 +436,18 @@ export default function EditItemScreen({
                     <dt>Sells on</dt>
                     <dd>{channel.text}</dd>
                   </div>
+                  {item.source === 'seller' && (
+                    <>
+                      <div>
+                        <dt>Posted by</dt>
+                        <dd>The seller, who ships it{item.shipsFrom ? ` from ${item.shipsFrom}` : ''}</dd>
+                      </div>
+                      <div>
+                        <dt>Package</dt>
+                        <dd>{formatParcel(item.parcel)}</dd>
+                      </div>
+                    </>
+                  )}
                   {item.notes && (
                     <div className="wide">
                       <dt>Notes</dt>

@@ -310,7 +310,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
   var postDraft = null;
 
   function renderPostForm() {
-    if (!postDraft) postDraft = { files: [], title: '', brand: '', size: '', condition: '', price: '', description: '', units: 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
+    if (!postDraft) postDraft = { files: [], category: '', title: '', brand: '', size: '', condition: '', price: '', description: '', units: 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
     var d = postDraft;
     function keep(el, key) {
       el.value = d[key] || '';
@@ -329,6 +329,9 @@ export const SELLER_PAGE_LIQUID = String.raw`
     var price = keep(h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true }), 'price');
     var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
     var description = keep(h('textarea', { name: 'description', maxlength: '2000' }), 'description');
+    var category = keep(h('select', { name: 'category', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
+      (state.itemCategories || []).map(function (name) { return h('option', { value: name, text: name }); })
+    )), 'category');
     var parcelType = keep(h('select', { name: 'parcelType', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
       (state.parcelTypes || []).map(function (type) { return h('option', { value: type.id, text: type.label }); })
     )), 'parcelType');
@@ -413,7 +416,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
         if (!files.length) { notice = { tone: 'error', text: 'Add at least one photo.' }; render(); return; }
         if (files.length > state.maxPhotos) { notice = { tone: 'error', text: 'Add up to ' + state.maxPhotos + ' photos.' }; render(); return; }
         var values = {
-          title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value,
+          category: category.value, title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value,
           units: d.units, parcelType: parcelType.value, length: length.value, width: width.value, height: height.value, weight: weight.value
         };
         run(function () {
@@ -432,6 +435,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
         h('span', { class: 'jci-hint', text: 'The first photo is the main one. Show the whole item, tags and any flaws.' })
       ]),
       thumbs,
+      field('Category', category),
       field('Title', title),
       h('div', { class: 'jci-grid2' }, [field('Brand', brand), field('Size', size)]),
       h('div', { class: 'jci-grid2' }, [field('Condition', condition), field('Price', price)]),
