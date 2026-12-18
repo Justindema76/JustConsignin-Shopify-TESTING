@@ -106,6 +106,7 @@ export default function ConsignmentIntakeApp({ activePlan = null }) {
     setStoreSetup({
       countryCode: data.shop?.countryCode || '',
       province: data.shop?.province || '',
+      weightUnit: data.shop?.weightUnit || 'KILOGRAMS',
       locations: data.locations || [],
       enabledLocationIds: data.enabledLocationIds || [],
     });
@@ -496,6 +497,7 @@ export default function ConsignmentIntakeApp({ activePlan = null }) {
           consignors={consignors}
           sellerProgram={sellerProgram}
           tier2Enabled={tier2Enabled}
+          weightUnit={storeSetup.weightUnit}
           onSetSellerStatus={handleSetSellerStatus}
           onApprove={handleApproveSellerItem}
           onDecline={handleDeclineSellerItem}

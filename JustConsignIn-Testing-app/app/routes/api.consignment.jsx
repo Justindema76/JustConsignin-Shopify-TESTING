@@ -9,6 +9,8 @@ import {
   SUBMITTED,
   cleanParcel,
   consignorDetails,
+  gramsToUnit,
+  weightUnitOf,
   itemDetails,
   parcelProblem,
   parseConsignorDetails,
@@ -43,6 +45,7 @@ const DATA_QUERY = `#graphql
     shop {
       name
       currencyCode
+      weightUnit
       shopAddress { countryCodeV2 province }
       locationsSetting: metafield(namespace: "justconsignin", key: "consignment_locations") { value }
       sellerProgramSetting: metafield(namespace: "justconsignin", key: "seller_program") { value }
@@ -1189,6 +1192,7 @@ async function loadData(admin) {
     shop: {
       name: shop.name,
       currencyCode: shop.currencyCode,
+      weightUnit: weightUnitOf(shop.weightUnit),
       countryCode: shop.shopAddress?.countryCodeV2 || '',
       province: shop.shopAddress?.province || '',
     },
@@ -1924,9 +1928,10 @@ export async function action({ request }) {
         publishToPos: false,
         declineReason: '',
         parcel,
-        // Shopify needs the weight to work out shipping at checkout.
-        weight: parcel.weightG / 1000,
-        weightUnit: 'KILOGRAMS',
+        // Shopify needs the weight to work out shipping at checkout. It goes
+        // in using the store's own weight unit (Settings > General).
+        weight: gramsToUnit(parcel.weightG, current.shop?.weightUnit),
+        weightUnit: weightUnitOf(current.shop?.weightUnit),
       };
       // Sellers ship their own items, so they are sold online only, never at
       // the counter.

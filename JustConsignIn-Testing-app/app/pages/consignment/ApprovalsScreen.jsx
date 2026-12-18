@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Check, UserPlus, X } from 'lucide-react';
 import Header from '../../components/consignment/Header';
 import { money } from '../../lib/consignmentHelpers';
+import { WEIGHT_UNITS, gramsToUnit, unitToGrams, weightUnitOf } from '../../lib/recordDetails';
 import '../../styles/consignment-approvals.css';
 
 function shortDate(value) {
@@ -90,7 +91,7 @@ function ApplicantCard({ applicant, onSetStatus }) {
   );
 }
 
-function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOpenConsignor }) {
+function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onDecline, onOpenConsignor }) {
   const [title, setTitle] = useState(item.shopifyTitle || item.description || '');
   const [price, setPrice] = useState(String(item.shopifyPrice || item.price || ''));
   const [description, setDescription] = useState(item.productDescription || '');
@@ -99,10 +100,11 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
     lengthCm: parcel.lengthCm ? String(parcel.lengthCm) : '',
     widthCm: parcel.widthCm ? String(parcel.widthCm) : '',
     heightCm: parcel.heightCm ? String(parcel.heightCm) : '',
-    weightKg: parcel.weightG ? String(parcel.weightG / 1000) : '',
+    weight: parcel.weightG ? String(gramsToUnit(parcel.weightG, weightUnit)) : '',
   });
   const setBoxValue = (key) => (event) => setBox((current) => ({ ...current, [key]: event.target.value }));
-  const boxReady = ['lengthCm', 'widthCm', 'heightCm', 'weightKg'].every((key) => Number(box[key]) > 0);
+  const unitLabel = WEIGHT_UNITS[weightUnitOf(weightUnit)].label;
+  const boxReady = ['lengthCm', 'widthCm', 'heightCm', 'weight'].every((key) => Number(box[key]) > 0);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -161,13 +163,13 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
       </div>
       <div className="consignment-field">
         <span className="consignment-label">
-          Package{parcel.type ? ` (${parcel.type === 'custom' ? 'seller\'s own size' : parcel.type})` : ''}: length × width × height in cm, weight in kg
+          Package{parcel.type ? ` (${parcel.type === 'custom' ? 'seller\'s own size' : parcel.type})` : ''}: length × width × height in cm, weight in {unitLabel} (your Shopify weight unit)
         </span>
         <div className="consignment-approval-parcel">
           {[['lengthCm', 'L'], ['widthCm', 'W'], ['heightCm', 'H']].map(([key, label]) => (
             <input key={key} className="consignment-input" type="number" min="0.5" step="0.1" inputMode="decimal" aria-label={label} placeholder={label} value={box[key]} onChange={setBoxValue(key)} />
           ))}
-          <input className="consignment-input" type="number" min="0.01" step="0.01" inputMode="decimal" aria-label="Weight in kg" placeholder="kg" value={box.weightKg} onChange={setBoxValue('weightKg')} />
+          <input className="consignment-input" type="number" min="0.01" step="0.01" inputMode="decimal" aria-label={`Weight in ${unitLabel}`} placeholder={unitLabel} value={box.weight} onChange={setBoxValue('weight')} />
         </div>
         {!boxReady && <span className="consignment-approval-meta">Shipping can't be priced without the package size and weight.</span>}
       </div>
@@ -222,7 +224,7 @@ function SubmissionCard({ item, seller, tier2Enabled, onApprove, onDecline, onOp
                 lengthCm: Number(box.lengthCm),
                 widthCm: Number(box.widthCm),
                 heightCm: Number(box.heightCm),
-                weightG: Number(box.weightKg) * 1000,
+                weightG: unitToGrams(box.weight, weightUnit),
               },
             }))}
           >
@@ -251,6 +253,7 @@ export default function ApprovalsScreen({
   onDecline,
   onOpenConsignor,
   onOpenSettings,
+  weightUnit = 'KILOGRAMS',
 }) {
   const consignorById = Object.fromEntries(consignors.map((entry) => [entry.id, entry]));
   const pending = applicants.filter((entry) => entry.sellerStatus === 'pending');
@@ -289,6 +292,7 @@ export default function ApprovalsScreen({
               item={item}
               seller={consignorById[item.consignorId]}
               tier2Enabled={tier2Enabled}
+              weightUnit={weightUnit}
               onApprove={onApprove}
               onDecline={onDecline}
               onOpenConsignor={onOpenConsignor}

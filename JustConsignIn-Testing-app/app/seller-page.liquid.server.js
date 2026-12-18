@@ -310,7 +310,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
   var postDraft = null;
 
   function renderPostForm() {
-    if (!postDraft) postDraft = { files: [], category: '', title: '', brand: '', size: '', condition: '', price: '', description: '', units: 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
+    if (!postDraft) postDraft = { files: [], category: '', title: '', brand: '', size: '', condition: '', price: '', description: '', units: state.imperial ? 'imperial' : 'metric', parcelType: '', length: '', width: '', height: '', weight: '' };
     var d = postDraft;
     function keep(el, key) {
       el.value = d[key] || '';

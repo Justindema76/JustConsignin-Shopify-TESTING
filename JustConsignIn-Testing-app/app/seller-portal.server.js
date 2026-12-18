@@ -34,6 +34,7 @@ const PORTAL_QUERY = `#graphql
     shop {
       name
       currencyCode
+      weightUnit
       sellerProgramSetting: metafield(namespace: "justconsignin", key: "seller_program") { value }
     }
     consignors: metaobjects(type: "consignor", first: 250) {
@@ -253,6 +254,8 @@ export async function getSellerState(admin, customerId) {
   const base = {
     shopName: portal.shop.name,
     currencyCode: portal.shop.currencyCode,
+    // Sellers start in the units the store uses; they can switch.
+    imperial: ['POUNDS', 'OUNCES'].includes(portal.shop.weightUnit),
     enabled: portal.program.enabled,
     signedIn: Boolean(customerId),
     sellerShare: portal.program.sellerShare,

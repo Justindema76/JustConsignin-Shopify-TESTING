@@ -61,6 +61,29 @@ export const PARCEL_TYPES = [
 ];
 export const PARCEL_LIMITS = { maxSideCm: 200, minWeightG: 10, maxWeightG: 30000 };
 
+// Shopify's weight units, and how to turn grams into each one.
+export const WEIGHT_UNITS = {
+  KILOGRAMS: { label: 'kg', grams: 1000, digits: 3 },
+  GRAMS: { label: 'g', grams: 1, digits: 0 },
+  POUNDS: { label: 'lb', grams: 453.59237, digits: 2 },
+  OUNCES: { label: 'oz', grams: 28.349523125, digits: 1 },
+};
+
+export function weightUnitOf(unit) {
+  return WEIGHT_UNITS[unit] ? unit : 'KILOGRAMS';
+}
+
+export function gramsToUnit(grams, unit) {
+  const { grams: perUnit, digits } = WEIGHT_UNITS[weightUnitOf(unit)];
+  const value = Number(grams) / perUnit;
+  // Round up so shipping is never priced under the real weight.
+  return Math.ceil(value * 10 ** digits - 1e-9) / 10 ** digits;
+}
+
+export function unitToGrams(value, unit) {
+  return Number(value) * WEIGHT_UNITS[weightUnitOf(unit)].grams;
+}
+
 export function cleanParcel(value) {
   const source = value && typeof value === 'object' ? value : {};
   const number = (entry, digits) => {

@@ -330,3 +330,13 @@ test('saved seller and item details keep every field when saved again', async ()
   const itemAgain = rd.parseItemDetails(rd.itemDetails(rd.parseItemDetails(rd.itemDetails(item))));
   for (const key of Object.keys(item)) assert.deepEqual(itemAgain[key], item[key], key);
 });
+
+test('package weight converts to the store weight unit, rounded up', async () => {
+  const { gramsToUnit, unitToGrams } = await import('../app/lib/recordDetails.js');
+  assert.equal(gramsToUnit(1200, 'KILOGRAMS'), 1.2);
+  assert.equal(gramsToUnit(1200, 'GRAMS'), 1200);
+  assert.equal(gramsToUnit(1200, 'POUNDS'), 2.65);
+  assert.equal(gramsToUnit(1200, 'OUNCES'), 42.4);
+  assert.equal(gramsToUnit(1200, 'nonsense'), 1.2);
+  assert.equal(Math.round(unitToGrams(2, 'POUNDS')), 907);
+});
