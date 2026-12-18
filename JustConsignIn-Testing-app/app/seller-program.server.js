@@ -5,6 +5,8 @@
 // like the consignment locations, so they survive an app reinstall.
 // It is off until the store turns it on in Settings.
 
+import { SELL_CATEGORIES } from './lib/recordDetails.js';
+
 const NAMESPACE = 'justconsignin';
 const KEY = 'seller_program';
 
@@ -15,7 +17,22 @@ export const SELLER_PROGRAM_DEFAULTS = {
   maxWaiting: 20, // items one seller can have waiting for approval
   returnDays: 7, // days after delivery before a sale is paid out
   terms: '', // blank means the standard rules below
+  // The categories sellers choose from, set by the store.
+  categories: SELL_CATEGORIES,
 };
+
+export function cleanCategories(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(/\n/);
+  const seen = new Set();
+  const categories = [];
+  for (const entry of list) {
+    const name = String(entry || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    categories.push(name);
+  }
+  return categories.length ? categories.slice(0, 50) : [...SELL_CATEGORIES];
+}
 
 // The standard seller rules. Words in {braces} are filled in from the
 // settings, so changing the share or the days updates the rules too.
@@ -75,6 +92,7 @@ export function cleanSellerProgram(input = {}) {
     maxWaiting: wholeNumber(input.maxWaiting, 1, 100, SELLER_PROGRAM_DEFAULTS.maxWaiting),
     returnDays: wholeNumber(input.returnDays, 0, 60, SELLER_PROGRAM_DEFAULTS.returnDays),
     terms: String(input.terms || '').trim() === DEFAULT_SELLER_RULES ? '' : String(input.terms || '').slice(0, 8000),
+    categories: cleanCategories(input.categories),
   };
 }
 

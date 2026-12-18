@@ -2015,6 +2015,18 @@ export async function action({ request }) {
         weight: gramsToUnit(parcel.weightG, current.shop?.weightUnit),
         weightUnit: weightUnitOf(current.shop?.weightUnit),
       };
+      if (existing.category) {
+        // Put it in the store's hand-picked collection with the category's
+        // name, if there is one. Smart collections can match on product type.
+        const organization = await adminGraphql(admin, PRODUCT_ORGANIZATION_QUERY).catch(() => null);
+        const named = (organization?.collections?.nodes || []).find(
+          (entry) => !entry.ruleSet && entry.title.trim().toLowerCase() === existing.category.trim().toLowerCase(),
+        );
+        const chosen = Array.isArray(listing.collections) ? listing.collections : [];
+        if (named && !chosen.some((entry) => entry?.id === named.id)) {
+          listing.collections = [...chosen, { id: named.id, title: named.title, isManual: true }];
+        }
+      }
       if (!listing.shopifyCategoryId && existing.category) {
         // No Shopify category picked: use the closest match to the item's.
         const found = await adminGraphql(admin, TAXONOMY_SEARCH_QUERY, { search: existing.category }).catch(() => null);

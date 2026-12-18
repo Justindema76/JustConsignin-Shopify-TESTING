@@ -12,7 +12,6 @@ import { parseSellerProgram, sellerRules } from './seller-program.server.js';
 import {
   DECLINED,
   PARCEL_TYPES,
-  SELL_CATEGORIES,
   parcelProblem,
   toProfileLink,
   SUBMITTED,
@@ -26,8 +25,6 @@ import {
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const CONDITIONS = ['New with tags', 'Like new', 'Good', 'Fair'];
-// Items use the same categories as the store's own items.
-import { CATEGORIES as ITEM_CATEGORIES } from './lib/itemFields.js';
 
 const PORTAL_QUERY = `#graphql
   query SellerPortal {
@@ -262,10 +259,10 @@ export async function getSellerState(admin, customerId) {
     shipWithinDays: portal.program.shipWithinDays,
     terms: sellerRules(portal.program),
     returnDays: portal.program.returnDays,
-    categories: SELL_CATEGORIES,
+    categories: portal.program.categories,
     parcelTypes: PARCEL_TYPES,
     conditions: CONDITIONS,
-    itemCategories: ITEM_CATEGORIES,
+    itemCategories: portal.program.categories,
     maxPhotos: MAX_PHOTOS,
   };
   if (!seller) return { ...base, seller: null };
@@ -336,6 +333,7 @@ export async function applyToSell(admin, customerId, input) {
     throw new SellerError('Enter your full address: street, city, province or state, postal code and country.');
   }
   if (!isEmail(application.payoutEmail)) throw new SellerError('Enter the email you want your e-Transfer payouts sent to.');
+  application.categories = application.categories.filter((entry) => portal.program.categories.includes(entry));
   if (application.categories.length === 0) throw new SellerError('Tick at least one thing you sell.');
   // Social profiles so the store can look into who is applying.
   if (!application.instagram && !application.facebook) {
@@ -436,7 +434,7 @@ export async function submitItem(admin, customerId, form) {
   const size = text(form.get('size'), 40);
   const condition = CONDITIONS.includes(form.get('condition')) ? form.get('condition') : '';
   const description = text(form.get('description'), 2000);
-  const category = ITEM_CATEGORIES.includes(form.get('category')) ? form.get('category') : '';
+  const category = portal.program.categories.includes(form.get('category')) ? form.get('category') : '';
   if (!category) throw new SellerError('Choose a category.');
   const shipsFrom = [seller.details.city, seller.details.province].filter(Boolean).join(', ');
   const price = Math.round(Number(form.get('price')) * 100) / 100;

@@ -71,6 +71,63 @@ export const action = async ({ request }) => {
   }
 };
 
+// The categories sellers pick from when they sign up and post an item.
+// Each item's category becomes its Shopify product type, and it is added
+// to a hand-picked collection with the same name if the store has one.
+function CategoryListEditor({ categories, disabled, onChange }) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const name = draft.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return;
+    if (!categories.some((entry) => entry.toLowerCase() === name.toLowerCase())) {
+      onChange([...categories, name]);
+    }
+    setDraft('');
+  };
+  const move = (index, step) => {
+    const next = [...categories];
+    const [entry] = next.splice(index, 1);
+    next.splice(index + step, 0, entry);
+    onChange(next);
+  };
+  return (
+    <div className="consignment-form-field" style={{ marginTop: 12 }}>
+      <span className="consignment-label">Categories sellers can choose</span>
+      <p className="consignment-form-help" style={{ margin: '0 0 8px' }}>
+        Sellers pick from this list when they sign up and when they post an item. The category becomes
+        the Shopify product type, and the item is added to your collection with the same name if you have one.
+      </p>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
+        {categories.map((name, index) => (
+          <li key={name} className="consignment-card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px' }}>
+            <span style={{ flex: 1 }}>{name}</span>
+            <button type="button" className="consignment-btn secondary" disabled={disabled || index === 0} onClick={() => move(index, -1)} aria-label={`Move ${name} up`}>↑</button>
+            <button type="button" className="consignment-btn secondary" disabled={disabled || index === categories.length - 1} onClick={() => move(index, 1)} aria-label={`Move ${name} down`}>↓</button>
+            <button type="button" className="consignment-btn secondary" disabled={disabled || categories.length === 1} onClick={() => onChange(categories.filter((entry) => entry !== name))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <input
+          className="consignment-input"
+          value={draft}
+          maxLength={60}
+          disabled={disabled || categories.length >= 50}
+          aria-label="New category"
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button type="button" className="consignment-btn" disabled={disabled || !draft.trim()} onClick={add}>Add category</button>
+      </div>
+    </div>
+  );
+}
+
 function SellerProgramSection({ sellerProgram }) {
   const fetcher = useFetcher();
   const withRules = (value) => (value ? { ...value, terms: value.terms || sellerProgram?.defaultRules || '' } : null);
@@ -185,6 +242,12 @@ function SellerProgramSection({ sellerProgram }) {
             <p className="consignment-form-help">The return window. Shown in the seller rules.</p>
           </label>
         </div>
+
+        <CategoryListEditor
+          categories={settings.categories || []}
+          disabled={isSaving}
+          onChange={(value) => update('categories', value)}
+        />
 
         <label className="consignment-form-field" style={{ marginTop: 12 }}>
           <span className="consignment-label">Seller rules (shown when people sign up)</span>

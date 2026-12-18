@@ -17,8 +17,9 @@ export const SELL_CATEGORIES = ['Clothing', 'Shoes', 'Sports memorabilia', 'Coll
 // The sign-up answers that are not already consignor fields.
 export function cleanSellerApplication(value) {
   const source = value && typeof value === 'object' ? value : {};
+  // Checked against the store's own category list when someone applies.
   const categories = Array.isArray(source.categories)
-    ? source.categories.filter((entry) => SELL_CATEGORIES.includes(entry))
+    ? source.categories.map((entry) => String(entry || '').trim().slice(0, 60)).filter(Boolean).slice(0, 50)
     : [];
   return {
     payoutEmail: String(source.payoutEmail || '').trim().slice(0, 200),

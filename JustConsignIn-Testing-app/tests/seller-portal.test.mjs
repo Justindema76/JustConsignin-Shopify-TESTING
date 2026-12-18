@@ -357,3 +357,12 @@ test('a seller item gets a full Shopify listing, SEO included', async () => {
   assert.equal(sellerSeo({ title: 'Leafs jersey', brand: 'CCM' }).seoTitle, 'Leafs jersey – CCM');
   assert.ok(sellerSeo({ title: 'x', description: 'word '.repeat(80) }).seoDescription.length <= 160);
 });
+
+test('the store sets the categories sellers choose from', async () => {
+  const { cleanCategories } = await import('../app/seller-program.server.js');
+  assert.deepEqual(cleanCategories(['Sneakers', ' sneakers ', '', 'Hockey cards']), ['Sneakers', 'Hockey cards']);
+  assert.deepEqual(cleanCategories('Sneakers\nJerseys'), ['Sneakers', 'Jerseys']);
+  assert.ok(cleanCategories([]).length > 0);
+  const own = parseSellerProgram(JSON.stringify({ enabled: true, categories: ['Sneakers', 'Jerseys'] }));
+  assert.deepEqual(own.categories, ['Sneakers', 'Jerseys']);
+});
