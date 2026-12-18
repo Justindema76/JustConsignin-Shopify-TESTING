@@ -8,10 +8,12 @@
 // a seller only ever sees and changes their own record and items.
 
 import { ensureMetaobjectsInstalled } from './metaobjects.server.js';
-import { parseSellerProgram } from './seller-program.server.js';
+import { parseSellerProgram, sellerRules } from './seller-program.server.js';
 import {
   DECLINED,
+  SELL_CATEGORIES,
   SUBMITTED,
+  cleanSellerApplication,
   consignorDetails,
   itemDetails,
   parseConsignorDetails,
@@ -250,7 +252,9 @@ export async function getSellerState(admin, customerId) {
     signedIn: Boolean(customerId),
     sellerShare: portal.program.sellerShare,
     shipWithinDays: portal.program.shipWithinDays,
-    terms: portal.program.terms,
+    terms: sellerRules(portal.program),
+    returnDays: portal.program.returnDays,
+    categories: SELL_CATEGORIES,
     conditions: CONDITIONS,
     maxPhotos: MAX_PHOTOS,
   };
@@ -299,9 +303,33 @@ export async function applyToSell(admin, customerId, input) {
   const lastName = text(input.lastName, 80);
   const email = text(input.email, 200);
   const phone = text(input.phone, 40);
+  const address = text(input.address, 200);
+  const city = text(input.city, 100);
+  const province = text(input.province, 100);
+  const postalCode = text(input.postalCode, 20).toUpperCase();
+  const country = text(input.country, 60);
+  const application = cleanSellerApplication({
+    payoutEmail: input.payoutEmail,
+    categories: input.categories,
+    categoryNote: input.categoryNote,
+    link: input.link,
+    agreedAt: new Date().toISOString(),
+  });
+  const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
   if (!firstName || !lastName) throw new SellerError('Enter your first and last name.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new SellerError('Enter a valid email address.');
-  if (input.agree !== true && input.agree !== 'true') throw new SellerError('Please agree to the seller rules.');
+  if (!isEmail(email)) throw new SellerError('Enter a valid email address.');
+  if (phone.replace(/\D/g, '').length < 10) throw new SellerError('Enter a phone number we can reach you at, with area code.');
+  if (!address || !city || !province || !postalCode || !country) {
+    throw new SellerError('Enter your full address: street, city, province or state, postal code and country.');
+  }
+  if (!isEmail(application.payoutEmail)) throw new SellerError('Enter the email you want your e-Transfer payouts sent to.');
+  if (application.categories.length === 0) throw new SellerError('Tick at least one thing you sell.');
+  if (application.link && !/^https?:\/\//i.test(application.link)) application.link = `https://${application.link}`;
+  if (application.link && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(application.link)) {
+    throw new SellerError('Check the link to where you sell now, e.g. instagram.com/yourname');
+  }
+  if (input.agree !== true && input.agree !== 'true') throw new SellerError('Please read and agree to the seller rules.');
 
   const setup = await ensureMetaobjectsInstalled(admin);
   if (!setup.ok) throw new Error(setup.errors.map((error) => error.message).join(', '));
@@ -316,9 +344,15 @@ export async function applyToSell(admin, customerId, input) {
     field('date_joined', today()),
     field('commission_pct', portal.program.sellerShare),
     field('notes', consignorDetails({
+      address,
+      city,
+      province,
+      postalCode,
+      country,
       customerId: String(customerId),
       sellerStatus: 'pending',
       sellerAppliedAt: new Date().toISOString(),
+      sellerApplication: application,
     })),
   ]);
 }

@@ -9,7 +9,7 @@ import {
   getConsignmentLocations,
   saveConsignmentLocations,
 } from '../locations.server';
-import { getSellerProgram, saveSellerProgram } from '../seller-program.server';
+import { DEFAULT_SELLER_RULES, getSellerProgram, saveSellerProgram } from '../seller-program.server';
 import Header from '../components/consignment/Header';
 import '../styles/consignment-global.css';
 import '../styles/consignment-forms.css';
@@ -30,7 +30,7 @@ export const loader = async ({ request }) => {
 
   let sellerProgram = null;
   try {
-    sellerProgram = await getSellerProgram(admin);
+    sellerProgram = { ...(await getSellerProgram(admin)), defaultRules: DEFAULT_SELLER_RULES };
   } catch (error) {
     console.error('Could not load seller settings', error);
   }
@@ -73,13 +73,14 @@ export const action = async ({ request }) => {
 
 function SellerProgramSection({ sellerProgram }) {
   const fetcher = useFetcher();
-  const [settings, setSettings] = useState(sellerProgram?.settings || null);
+  const withRules = (value) => (value ? { ...value, terms: value.terms || sellerProgram?.defaultRules || '' } : null);
+  const [settings, setSettings] = useState(withRules(sellerProgram?.settings));
   const [dirty, setDirty] = useState(false);
   const isSaving = fetcher.state !== 'idle';
 
   useEffect(() => {
     if (fetcher.state === 'idle' && fetcher.data?.intent === 'save-seller-program' && fetcher.data.ok) {
-      setSettings(fetcher.data.settings);
+      setSettings(withRules(fetcher.data.settings));
       setDirty(false);
     }
   }, [fetcher.state, fetcher.data]);
@@ -170,19 +171,35 @@ function SellerProgramSection({ sellerProgram }) {
               onChange={(event) => update('maxWaiting', event.target.value)}
             />
           </label>
+          <label className="consignment-form-field">
+            <span className="consignment-label">Pay sellers after (days from delivery)</span>
+            <input
+              className="consignment-input"
+              type="number"
+              min="0"
+              max="60"
+              value={settings.returnDays}
+              disabled={isSaving}
+              onChange={(event) => update('returnDays', event.target.value)}
+            />
+            <p className="consignment-form-help">The return window. Shown in the seller rules.</p>
+          </label>
         </div>
 
         <label className="consignment-form-field" style={{ marginTop: 12 }}>
           <span className="consignment-label">Seller rules (shown when people sign up)</span>
           <textarea
             className="consignment-textarea"
-            rows={6}
-            maxLength={4000}
+            rows={14}
+            maxLength={8000}
             value={settings.terms}
             disabled={isSaving}
-            placeholder="e.g. Ship within 3 days with tracking. Photos must show the real item and any flaws. You cover returns for items not as described."
             onChange={(event) => update('terms', event.target.value)}
           />
+          <p className="consignment-form-help">
+            {'{share}'}, {'{storeKeeps}'}, {'{days}'} and {'{returnDays}'} are filled in from the numbers above.
+            Clear the box to go back to the standard rules.
+          </p>
         </label>
 
         {failed && (

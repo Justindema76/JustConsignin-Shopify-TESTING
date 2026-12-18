@@ -11,6 +11,24 @@ export const SELLER_STATUSES = ['pending', 'approved', 'declined', 'blocked'];
 export const SUBMITTED = 'Submitted';
 export const DECLINED = 'Declined';
 
+// What sellers can tick for "What do you sell?" on the sign-up form.
+export const SELL_CATEGORIES = ['Clothing', 'Shoes', 'Sports memorabilia', 'Collectibles', 'Accessories', 'Other'];
+
+// The sign-up answers that are not already consignor fields.
+export function cleanSellerApplication(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const categories = Array.isArray(source.categories)
+    ? source.categories.filter((entry) => SELL_CATEGORIES.includes(entry))
+    : [];
+  return {
+    payoutEmail: String(source.payoutEmail || '').trim().slice(0, 200),
+    categories: [...new Set(categories)],
+    categoryNote: String(source.categoryNote || '').trim().slice(0, 300),
+    link: String(source.link || '').trim().slice(0, 300),
+    agreedAt: String(source.agreedAt || ''),
+  };
+}
+
 export function isSellerSubmission(item) {
   return item?.status === SUBMITTED || item?.status === DECLINED;
 }
@@ -29,12 +47,18 @@ export function parseConsignorDetails(rawValue) {
     customerId: '',
     sellerStatus: '',
     sellerAppliedAt: '',
+    sellerApplication: cleanSellerApplication(null),
   };
   if (!rawValue) return fallback;
   try {
     const parsed = JSON.parse(rawValue);
     if (parsed?.schema !== 'consignor-details-v1') return fallback;
-    return { ...fallback, ...parsed, notes: parsed.notes || '' };
+    return {
+      ...fallback,
+      ...parsed,
+      notes: parsed.notes || '',
+      sellerApplication: cleanSellerApplication(parsed.sellerApplication),
+    };
   } catch {
     return fallback;
   }
@@ -55,6 +79,7 @@ export function consignorDetails(value) {
     customerId: value.customerId || '',
     sellerStatus: SELLER_STATUSES.includes(value.sellerStatus) ? value.sellerStatus : '',
     sellerAppliedAt: value.sellerAppliedAt || '',
+    sellerApplication: cleanSellerApplication(value.sellerApplication),
   });
 }
 

@@ -13,7 +13,23 @@ import {
   parseConsignorDetails,
   parseItemDetails,
 } from '../app/lib/recordDetails.js';
-import { cleanSellerProgram, parseSellerProgram } from '../app/seller-program.server.js';
+import { DEFAULT_SELLER_RULES, cleanSellerProgram, parseSellerProgram, sellerRules } from '../app/seller-program.server.js';
+
+const fullApplication = {
+  firstName: 'Ada',
+  lastName: 'Lee',
+  email: 'ada@example.com',
+  phone: '(905) 555-0100',
+  address: '1 Main St',
+  city: 'Hamilton',
+  province: 'ON',
+  postalCode: 'l8p 1a1',
+  country: 'Canada',
+  payoutEmail: 'ada.pay@example.com',
+  categories: ['Clothing', 'Not a real one'],
+  link: 'instagram.com/ada',
+  agree: true,
+};
 
 // A pretend Shopify store: just enough of the Admin API for the seller page.
 function fakeStore({ program = { enabled: true, sellerShare: 75 }, consignors = [], items = [] } = {}) {
@@ -135,24 +151,51 @@ test('a signed-in customer applies and waits for approval', async () => {
   const store = fakeStore();
   assert.equal((await getSellerState(store.admin, '555')).seller, null);
 
-  await applyToSell(store.admin, '555', { firstName: 'Ada', lastName: 'Lee', email: 'ada@example.com', agree: true });
+  await applyToSell(store.admin, '555', fullApplication);
   const [record] = store.records.consignor.values();
   assert.equal(field(record, 'commission_pct'), '75');
-  assert.equal(parseConsignorDetails(field(record, 'notes')).sellerStatus, 'pending');
+  assert.equal(field(record, 'phone'), '(905) 555-0100');
+  const details = parseConsignorDetails(field(record, 'notes'));
+  assert.equal(details.sellerStatus, 'pending');
+  assert.equal(details.city, 'Hamilton');
+  assert.equal(details.postalCode, 'L8P 1A1');
+  assert.equal(details.sellerApplication.payoutEmail, 'ada.pay@example.com');
+  assert.deepEqual(details.sellerApplication.categories, ['Clothing']);
+  assert.equal(details.sellerApplication.link, 'https://instagram.com/ada');
+  assert.ok(details.sellerApplication.agreedAt);
 
   const state = await getSellerState(store.admin, '555');
   assert.equal(state.seller.status, 'pending');
   assert.deepEqual(state.items, []);
-  await assert.rejects(applyToSell(store.admin, '555', { firstName: 'Ada', lastName: 'Lee', email: 'ada@example.com', agree: true }), /already signed up/);
+  await assert.rejects(applyToSell(store.admin, '555', fullApplication), /already signed up/);
 });
 
 test('applying needs sign-in, the program on, and the rules agreed', async () => {
   await assert.rejects(applyToSell(fakeStore().admin, '', {}), /Sign in/);
   await assert.rejects(
-    applyToSell(fakeStore({ program: { enabled: false } }).admin, '9', { firstName: 'A', lastName: 'B', email: 'a@b.co', agree: true }),
+    applyToSell(fakeStore({ program: { enabled: false } }).admin, '9', fullApplication),
     /not taking new sellers/,
   );
-  await assert.rejects(applyToSell(fakeStore().admin, '9', { firstName: 'A', lastName: 'B', email: 'a@b.co', agree: false }), /agree/);
+  const missing = (changes) => applyToSell(fakeStore().admin, '9', { ...fullApplication, ...changes });
+  await assert.rejects(missing({ agree: false }), /agree/);
+  await assert.rejects(missing({ phone: '' }), /phone/);
+  await assert.rejects(missing({ phone: '555-01' }), /phone/);
+  await assert.rejects(missing({ postalCode: '' }), /full address/);
+  await assert.rejects(missing({ city: '' }), /full address/);
+  await assert.rejects(missing({ payoutEmail: 'nope' }), /e-Transfer/);
+  await assert.rejects(missing({ categories: [] }), /at least one/);
+  await assert.rejects(missing({ link: 'not a link' }), /link/);
+});
+
+test('the seller rules fill in the store numbers, and blank means the standard rules', () => {
+  const rules = sellerRules({ ...parseSellerProgram(null), sellerShare: 80, shipWithinDays: 2, returnDays: 10 });
+  assert.match(rules, /You get 80% of the sale price/);
+  assert.match(rules, /We keep 20%/);
+  assert.match(rules, /within 2 days/);
+  assert.match(rules, /10-day return window/);
+  assert.doesNotMatch(rules, /\{/);
+  assert.equal(cleanSellerProgram({ terms: DEFAULT_SELLER_RULES }).terms, '');
+  assert.equal(sellerRules({ ...parseSellerProgram(null), terms: 'Own rules, {share}%.' }), 'Own rules, 75%.');
 });
 
 test('an approved seller posts an item that waits for approval', async () => {

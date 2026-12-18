@@ -13,8 +13,43 @@ export const SELLER_PROGRAM_DEFAULTS = {
   sellerShare: 75, // % of the sale price the seller gets
   shipWithinDays: 3,
   maxWaiting: 20, // items one seller can have waiting for approval
-  terms: '',
+  returnDays: 7, // days after delivery before a sale is paid out
+  terms: '', // blank means the standard rules below
 };
+
+// The standard seller rules. Words in {braces} are filled in from the
+// settings, so changing the share or the days updates the rules too.
+export const DEFAULT_SELLER_RULES = `1. Your items. You can only list items you own and have the right to sell. No fakes or replicas, no stolen goods, nothing recalled, and nothing that is illegal to sell or ship where you or the buyer live. We can remove any listing at any time.
+
+2. Honest listings. Your photos must be of the actual item. Show every flaw, stain or damage, and describe the condition truthfully. The price you set is the price buyers pay.
+
+3. We approve every item. Nothing goes live until we approve it. We may edit titles and descriptions for clarity, or decline an item and tell you why.
+
+4. When it sells, you ship. You'll be told when your item sells. Ship it within {days} days, with tracking, packed so it arrives undamaged. If you can't ship, tell us right away so we can cancel and refund the buyer. Repeated late or missed shipments will end your account.
+
+5. Keep it available. Once an item is live, don't sell it anywhere else unless you remove it here first. If it sells here and you no longer have it, that counts as a missed shipment.
+
+6. Your payout. You get {share}% of the sale price. We keep {storeKeeps}% for running the store and taking payment. You're paid by e-Transfer after the buyer receives the item and the {returnDays}-day return window has passed.
+
+7. Returns. If an item arrives not as described, damaged because of poor packing, or never arrives, the buyer gets a refund, you aren't paid for that sale, and the item is returned to you. Buyers who change their mind are covered by the store's normal return policy.
+
+8. Taxes. You're responsible for reporting your own income from sales.
+
+9. Your information. We use your details only to run your seller account, pay you and contact you about sales. Your address isn't shown to buyers.
+
+10. Changes and ending. We may update these rules and will tell you when we do. You can stop selling at any time by removing your items. We can end any seller account that breaks these rules.`;
+
+export function sellerRules(program) {
+  const settings = program || SELLER_PROGRAM_DEFAULTS;
+  const template = String(settings.terms || '').trim() || DEFAULT_SELLER_RULES;
+  const values = {
+    days: settings.shipWithinDays,
+    share: settings.sellerShare,
+    storeKeeps: 100 - settings.sellerShare,
+    returnDays: settings.returnDays ?? SELLER_PROGRAM_DEFAULTS.returnDays,
+  };
+  return template.replace(/\{(days|share|storeKeeps|returnDays)\}/g, (match, key) => String(values[key]));
+}
 
 export function parseSellerProgram(value) {
   if (!value) return { ...SELLER_PROGRAM_DEFAULTS };
@@ -38,7 +73,8 @@ export function cleanSellerProgram(input = {}) {
     sellerShare: wholeNumber(input.sellerShare, 1, 100, SELLER_PROGRAM_DEFAULTS.sellerShare),
     shipWithinDays: wholeNumber(input.shipWithinDays, 1, 30, SELLER_PROGRAM_DEFAULTS.shipWithinDays),
     maxWaiting: wholeNumber(input.maxWaiting, 1, 100, SELLER_PROGRAM_DEFAULTS.maxWaiting),
-    terms: String(input.terms || '').slice(0, 4000),
+    returnDays: wholeNumber(input.returnDays, 0, 60, SELLER_PROGRAM_DEFAULTS.returnDays),
+    terms: String(input.terms || '').trim() === DEFAULT_SELLER_RULES ? '' : String(input.terms || '').slice(0, 8000),
   };
 }
 

@@ -545,6 +545,7 @@ function mapConsignor(node) {
     customerId: details.customerId || '',
     sellerStatus: details.sellerStatus || '',
     sellerAppliedAt: details.sellerAppliedAt || '',
+    sellerApplication: details.sellerApplication,
   };
 }
 
@@ -1497,6 +1498,7 @@ export async function action({ request }) {
           customerId: existing.customerId,
           sellerStatus: existing.sellerStatus,
           sellerAppliedAt: existing.sellerAppliedAt,
+          sellerApplication: existing.sellerApplication,
         })),
       ]);
       return Response.json(mapConsignor(saved));
@@ -1592,6 +1594,7 @@ export async function action({ request }) {
             customerId: existing?.customerId || '',
             sellerStatus: existing?.sellerStatus || '',
             sellerAppliedAt: existing?.sellerAppliedAt || '',
+            sellerApplication: existing?.sellerApplication,
           };
           const handle = existing?.handle || `consignor-${number}-${safeHandle(`${input.firstName}-${input.lastName}`)}`;
           const saved = await upsert(admin, 'consignor', handle, [

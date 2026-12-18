@@ -14,6 +14,20 @@ function shortDate(value) {
 
 function ApplicantCard({ applicant, onSetStatus }) {
   const [busy, setBusy] = useState(false);
+  const answers = {
+    payoutEmail: '',
+    categories: [],
+    categoryNote: '',
+    link: '',
+    agreedAt: '',
+    ...(applicant.sellerApplication || {}),
+  };
+  const address = [
+    applicant.address,
+    applicant.city,
+    [applicant.province, applicant.postalCode].filter(Boolean).join(' '),
+    applicant.country,
+  ].filter(Boolean).join(', ');
   const act = async (status) => {
     setBusy(true);
     try {
@@ -42,6 +56,22 @@ function ApplicantCard({ applicant, onSetStatus }) {
           </button>
         </div>
       </div>
+      <dl className="consignment-approval-answers">
+        <dt>Ships from</dt>
+        <dd>{address || 'Not given'}</dd>
+        <dt>E-Transfer</dt>
+        <dd>{answers.payoutEmail || 'Not given'}</dd>
+        <dt>Sells</dt>
+        <dd>{[answers.categories.join(', '), answers.categoryNote].filter(Boolean).join(' · ') || 'Not given'}</dd>
+        <dt>Sells now at</dt>
+        <dd>
+          {answers.link
+            ? <a href={answers.link} target="_blank" rel="noopener noreferrer nofollow">{answers.link}</a>
+            : 'Not given'}
+        </dd>
+        <dt>Rules</dt>
+        <dd>{answers.agreedAt ? `Agreed ${shortDate(answers.agreedAt)}` : 'Not recorded'}</dd>
+      </dl>
     </article>
   );
 }

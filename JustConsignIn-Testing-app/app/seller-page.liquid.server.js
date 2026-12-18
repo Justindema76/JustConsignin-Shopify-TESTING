@@ -13,7 +13,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
 <script>
   window.JCI_SELLER_PAGE = {
     loginUrl: {{ routes.account_login_url | json }},
-    customer: {% if customer %}{ "firstName": {{ customer.first_name | json }}, "lastName": {{ customer.last_name | json }}, "email": {{ customer.email | json }}, "phone": {{ customer.phone | json }} }{% else %}null{% endif %}
+    customer: {% if customer %}{ "firstName": {{ customer.first_name | json }}, "lastName": {{ customer.last_name | json }}, "email": {{ customer.email | json }}, "phone": {{ customer.phone | json }}{% if customer.default_address %}, "address": {{ customer.default_address.address1 | json }}, "city": {{ customer.default_address.city | json }}, "province": {{ customer.default_address.province | json }}, "postalCode": {{ customer.default_address.zip | json }}, "country": {{ customer.default_address.country | json }}{% endif %} }{% else %}null{% endif %}
   };
 </script>
 {% raw %}
@@ -40,6 +40,12 @@ export const SELLER_PAGE_LIQUID = String.raw`
   .jci-field textarea { min-height: 110px; }
   .jci-check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
   .jci-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+  .jci-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .jci-fieldset legend { font-weight: 700; font-size: 17px; padding: 0; margin-bottom: 4px; }
+  .jci-hint { font-weight: 400; font-size: 13px; opacity: .75; }
+  .jci-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .jci-tag { display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid rgba(0,0,0,.25); border-radius: 999px; font-size: 15px; cursor: pointer; }
+  .jci-tag input { width: 18px; height: 18px; margin: 0; }
   .jci-terms { white-space: pre-line; font-size: 14px; max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px; background: rgba(0,0,0,.05); }
   .jci-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
   .jci-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
@@ -183,26 +189,87 @@ export const SELLER_PAGE_LIQUID = String.raw`
     ]);
   }
 
+  // What the seller has typed so far, so an error doesn't wipe the form.
+  var applyDraft = null;
+
   function renderApply() {
     var c = config.customer || {};
-    var first = h('input', { name: 'firstName', autocomplete: 'given-name', required: true, value: c.firstName || '' });
-    var last = h('input', { name: 'lastName', autocomplete: 'family-name', required: true, value: c.lastName || '' });
-    var email = h('input', { name: 'email', type: 'email', autocomplete: 'email', required: true, value: c.email || '' });
-    var phone = h('input', { name: 'phone', type: 'tel', autocomplete: 'tel', value: c.phone || '' });
-    var agree = h('input', { type: 'checkbox', name: 'agree' });
+    if (!applyDraft) {
+      applyDraft = {
+        firstName: c.firstName || '', lastName: c.lastName || '', email: c.email || '', phone: c.phone || '',
+        address: c.address || '', city: c.city || '', province: c.province || '', postalCode: c.postalCode || '',
+        country: c.country || 'Canada', payoutEmail: c.email || '', categories: [], categoryNote: '', link: '', agree: false
+      };
+    }
+    var d = applyDraft;
+    function input(key, attrs) {
+      var el = h('input', Object.assign({ name: key, value: d[key] || '' }, attrs || {}));
+      el.addEventListener('input', function () { d[key] = el.value; });
+      return el;
+    }
+    function label(text, hint) {
+      return hint ? h('span', {}, [text, ' ', h('span', { class: 'jci-hint', text: hint })]) : text;
+    }
+
+    var categoryBoxes = (state.categories || []).map(function (name) {
+      var box = h('input', { type: 'checkbox', value: name, checked: d.categories.indexOf(name) !== -1 });
+      box.addEventListener('change', function () {
+        d.categories = d.categories.filter(function (entry) { return entry !== name; });
+        if (box.checked) d.categories.push(name);
+      });
+      return h('label', { class: 'jci-tag' }, [box, h('span', { text: name })]);
+    });
+    var agree = h('input', { type: 'checkbox', name: 'agree', checked: d.agree });
+    agree.addEventListener('change', function () { d.agree = agree.checked; });
+
     var form = h('form', {
       class: 'jci-form',
       onsubmit: function (event) {
         event.preventDefault();
         run(function () {
-          return send({ operation: 'apply', firstName: first.value, lastName: last.value, email: email.value, phone: phone.value, agree: agree.checked });
+          return send(Object.assign({ operation: 'apply' }, d)).then(function (data) { applyDraft = null; return data; });
         });
       }
     }, [
-      h('div', { class: 'jci-grid2' }, [field('First name', first), field('Last name', last)]),
-      h('div', { class: 'jci-grid2' }, [field('Email', email), field('Phone (optional)', phone)]),
-      state.terms ? h('div', {}, [h('p', { text: 'Seller rules', style: 'font-weight:600;margin:0 0 6px' }), h('div', { class: 'jci-terms', text: state.terms })]) : null,
-      h('label', { class: 'jci-check' }, [agree, h('span', { text: 'I agree to the seller rules. I ship my own items within ' + state.shipWithinDays + ' days of a sale.' })]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'About you' }),
+        h('div', { class: 'jci-grid2' }, [
+          field('First name', input('firstName', { autocomplete: 'given-name', required: true })),
+          field('Last name', input('lastName', { autocomplete: 'family-name', required: true }))
+        ]),
+        h('div', { class: 'jci-grid2' }, [
+          field('Email', input('email', { type: 'email', autocomplete: 'email', required: true })),
+          field(label('Phone', 'so we can reach you about a sale'), input('phone', { type: 'tel', autocomplete: 'tel', required: true }))
+        ])
+      ]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'Where you ship from' }),
+        h('p', { class: 'jci-hint', style: 'margin:0', text: 'Your full address. It is never shown to buyers.' }),
+        field('Street address', input('address', { autocomplete: 'street-address', required: true })),
+        h('div', { class: 'jci-grid2' }, [
+          field('City', input('city', { autocomplete: 'address-level2', required: true })),
+          field('Province or state', input('province', { autocomplete: 'address-level1', required: true }))
+        ]),
+        h('div', { class: 'jci-grid2' }, [
+          field('Postal code', input('postalCode', { autocomplete: 'postal-code', required: true })),
+          field('Country', input('country', { autocomplete: 'country-name', required: true }))
+        ])
+      ]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'Getting paid' }),
+        field(label('E-Transfer email', 'where your payouts go'), input('payoutEmail', { type: 'email', required: true }))
+      ]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'What you sell' }),
+        h('div', { class: 'jci-tags' }, categoryBoxes),
+        field(label('Tell us more', 'optional'), input('categoryNote', { placeholder: 'e.g. vintage NHL jerseys, signed cards' })),
+        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { placeholder: 'instagram.com/yourname' }))
+      ]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'Seller rules' }),
+        h('div', { class: 'jci-terms', text: state.terms || '' }),
+        h('label', { class: 'jci-check' }, [agree, h('span', { text: "I've read and agree to the seller rules." })])
+      ]),
       h('div', {}, [h('button', { class: 'jci-btn', type: 'submit', disabled: busy, text: busy ? 'Sending\u2026' : 'Apply to sell' })])
     ]);
     return h('div', { class: 'jci-card' }, [
