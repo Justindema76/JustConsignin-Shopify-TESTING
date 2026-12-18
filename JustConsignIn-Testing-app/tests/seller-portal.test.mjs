@@ -27,7 +27,9 @@ const fullApplication = {
   country: 'Canada',
   payoutEmail: 'ada.pay@example.com',
   categories: ['Clothing', 'Not a real one'],
-  link: 'instagram.com/ada',
+  instagram: '@ada',
+  facebook: '',
+  otherSites: 'ebay.ca/usr/ada\nwww.adashop.com',
   agree: true,
 };
 
@@ -163,7 +165,8 @@ test('a signed-in customer applies and waits for approval', async () => {
   assert.equal(details.postalCode, 'L8P 1A1');
   assert.equal(details.sellerApplication.payoutEmail, 'ada.pay@example.com');
   assert.deepEqual(details.sellerApplication.categories, ['Clothing']);
-  assert.equal(details.sellerApplication.link, 'https://instagram.com/ada');
+  assert.equal(details.sellerApplication.instagram, 'https://instagram.com/ada');
+  assert.deepEqual(details.sellerApplication.otherSites, ['https://ebay.ca/usr/ada', 'https://www.adashop.com']);
   assert.ok(details.sellerApplication.agreedAt);
 
   const state = await getSellerState(store.admin, '555');
@@ -186,7 +189,9 @@ test('applying needs sign-in, the program on, and the rules agreed', async () =>
   await assert.rejects(missing({ city: '' }), /full address/);
   await assert.rejects(missing({ payoutEmail: 'nope' }), /e-Transfer/);
   await assert.rejects(missing({ categories: [] }), /at least one/);
-  await assert.rejects(missing({ link: 'not a link' }), /link/);
+  await assert.rejects(missing({ instagram: '', facebook: '' }), /Instagram or Facebook/);
+  await assert.rejects(missing({ instagram: 'not a profile' }), /Instagram/);
+  await assert.rejects(missing({ otherSites: 'my shop' }), /my shop/);
 });
 
 test('the seller rules fill in the store numbers, and blank means the standard rules', () => {
@@ -290,4 +295,13 @@ test('a seller can give the package in inches and pounds', async () => {
   const [item] = store.records.consignment_item.values();
   const { parcel } = parseItemDetails(field(item, 'notes'));
   assert.deepEqual(parcel, { type: 'custom', lengthCm: 35.6, widthCm: 25.4, heightCm: 12.7, weightG: 907 });
+});
+
+test('social profiles become links', async () => {
+  const { toProfileLink } = await import('../app/lib/recordDetails.js');
+  assert.equal(toProfileLink('instagram', '@sam.sells'), 'https://instagram.com/sam.sells');
+  assert.equal(toProfileLink('instagram', 'https://www.instagram.com/sam/'), 'https://www.instagram.com/sam/');
+  assert.equal(toProfileLink('facebook', 'facebook.com/sam.seller'), 'https://facebook.com/sam.seller');
+  assert.equal(toProfileLink('facebook', 'sam.seller'), 'https://facebook.com/sam.seller');
+  assert.equal(toProfileLink('facebook', 'Sam Seller'), '');
 });

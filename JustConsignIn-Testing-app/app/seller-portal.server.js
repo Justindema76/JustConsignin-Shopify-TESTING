@@ -14,6 +14,7 @@ import {
   PARCEL_TYPES,
   SELL_CATEGORIES,
   parcelProblem,
+  toProfileLink,
   SUBMITTED,
   cleanSellerApplication,
   consignorDetails,
@@ -315,7 +316,9 @@ export async function applyToSell(admin, customerId, input) {
     payoutEmail: input.payoutEmail,
     categories: input.categories,
     categoryNote: input.categoryNote,
-    link: input.link,
+    instagram: input.instagram,
+    facebook: input.facebook,
+    otherSites: String(input.otherSites || '').split(/[\n,]+/),
     agreedAt: new Date().toISOString(),
   });
   const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -328,10 +331,23 @@ export async function applyToSell(admin, customerId, input) {
   }
   if (!isEmail(application.payoutEmail)) throw new SellerError('Enter the email you want your e-Transfer payouts sent to.');
   if (application.categories.length === 0) throw new SellerError('Tick at least one thing you sell.');
-  if (application.link && !/^https?:\/\//i.test(application.link)) application.link = `https://${application.link}`;
-  if (application.link && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(application.link)) {
-    throw new SellerError('Check the link to where you sell now, e.g. instagram.com/yourname');
+  // Social profiles so the store can look into who is applying.
+  if (!application.instagram && !application.facebook) {
+    throw new SellerError('Enter your Instagram or Facebook, so we can see who we are working with.');
   }
+  if (application.instagram) {
+    application.instagram = toProfileLink('instagram', application.instagram);
+    if (!application.instagram) throw new SellerError('Check your Instagram: enter your username or the link to your profile.');
+  }
+  if (application.facebook) {
+    application.facebook = toProfileLink('facebook', application.facebook);
+    if (!application.facebook) throw new SellerError('Check your Facebook: enter the link to your profile or page.');
+  }
+  application.otherSites = application.otherSites.map((entry) => {
+    const link = toProfileLink('', entry);
+    if (!link) throw new SellerError(`Check this link to where you sell: ${entry}`);
+    return link;
+  });
   if (input.agree !== true && input.agree !== 'true') throw new SellerError('Please read and agree to the seller rules.');
 
   const setup = await ensureMetaobjectsInstalled(admin);

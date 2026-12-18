@@ -12,6 +12,11 @@ function shortDate(value) {
   return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+function ProfileLink({ href }) {
+  if (!href || !/^https?:\/\//i.test(href)) return href || 'Not given';
+  return <a href={href} target="_blank" rel="noopener noreferrer nofollow">{href.replace(/^https?:\/\/(www\.)?/i, '')}</a>;
+}
+
 function ApplicantCard({ applicant, onSetStatus }) {
   const [busy, setBusy] = useState(false);
   const answers = {
@@ -19,6 +24,9 @@ function ApplicantCard({ applicant, onSetStatus }) {
     categories: [],
     categoryNote: '',
     link: '',
+    instagram: '',
+    facebook: '',
+    otherSites: [],
     agreedAt: '',
     ...(applicant.sellerApplication || {}),
   };
@@ -63,10 +71,16 @@ function ApplicantCard({ applicant, onSetStatus }) {
         <dd>{answers.payoutEmail || 'Not given'}</dd>
         <dt>Sells</dt>
         <dd>{[answers.categories.join(', '), answers.categoryNote].filter(Boolean).join(' · ') || 'Not given'}</dd>
-        <dt>Sells now at</dt>
+        <dt>Instagram</dt>
+        <dd><ProfileLink href={answers.instagram} /></dd>
+        <dt>Facebook</dt>
+        <dd><ProfileLink href={answers.facebook} /></dd>
+        <dt>Also sells on</dt>
         <dd>
-          {answers.link
-            ? <a href={answers.link} target="_blank" rel="noopener noreferrer nofollow">{answers.link}</a>
+          {[...answers.otherSites, answers.link].filter(Boolean).length
+            ? [...answers.otherSites, answers.link].filter(Boolean).map((href) => (
+              <div key={href}><ProfileLink href={href} /></div>
+            ))
             : 'Not given'}
         </dd>
         <dt>Rules</dt>

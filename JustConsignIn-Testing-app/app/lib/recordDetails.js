@@ -25,8 +25,29 @@ export function cleanSellerApplication(value) {
     categories: [...new Set(categories)],
     categoryNote: String(source.categoryNote || '').trim().slice(0, 300),
     link: String(source.link || '').trim().slice(0, 300),
+    instagram: String(source.instagram || '').trim().slice(0, 300),
+    facebook: String(source.facebook || '').trim().slice(0, 300),
+    otherSites: (Array.isArray(source.otherSites) ? source.otherSites : [])
+      .map((entry) => String(entry || '').trim().slice(0, 300))
+      .filter(Boolean)
+      .slice(0, 5),
     agreedAt: String(source.agreedAt || ''),
   };
+}
+
+const URL_PATTERN = /^https?:\/\/[^\s/]+\.[^\s]+$/i;
+
+// Turns what a seller typed into a link: a full link, a bare web address,
+// or (for Instagram and Facebook) a username. Returns '' if it isn't one.
+export function toProfileLink(kind, value) {
+  let entry = String(value || '').trim();
+  if (!entry) return '';
+  const hosts = { instagram: 'instagram.com', facebook: 'facebook.com' };
+  if (hosts[kind] && /^@?[A-Za-z0-9._-]+$/.test(entry) && !entry.includes(hosts[kind]) && !/\.(com|ca|net|org)$/i.test(entry)) {
+    entry = `https://${hosts[kind]}/${entry.replace(/^@/, '')}`;
+  }
+  if (!/^https?:\/\//i.test(entry)) entry = `https://${entry}`;
+  return URL_PATTERN.test(entry) ? entry : '';
 }
 
 // The package a seller-shipped item goes out in. Stored in cm and grams;

@@ -213,7 +213,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
       applyDraft = {
         firstName: c.firstName || '', lastName: c.lastName || '', email: c.email || '', phone: c.phone || '',
         address: c.address || '', city: c.city || '', province: c.province || '', postalCode: c.postalCode || '',
-        country: c.country || 'Canada', payoutEmail: c.email || '', categories: [], categoryNote: '', link: '', agree: false
+        country: c.country || 'Canada', payoutEmail: c.email || '', categories: [], categoryNote: '', instagram: '', facebook: '', otherSites: '', agree: false
       };
     }
     var d = applyDraft;
@@ -278,7 +278,18 @@ export const SELLER_PAGE_LIQUID = String.raw`
         h('legend', { text: 'What you sell' }),
         h('div', { class: 'jci-tags' }, categoryBoxes),
         field(label('Tell us more', 'optional'), input('categoryNote')),
-        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false' }))
+      ]),
+      h('fieldset', { class: 'jci-fieldset' }, [
+        h('legend', { text: 'Your social media' }),
+        h('p', { class: 'jci-hint', style: 'margin:0', text: 'We look at these before approving sellers. Enter at least one of Instagram or Facebook.' }),
+        field(label('Instagram', 'username or profile link'), input('instagram', { autocapitalize: 'off', spellcheck: 'false' })),
+        field(label('Facebook', 'link to your profile or page'), input('facebook', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false' })),
+        field(label('Other places you sell', 'optional: eBay, Marketplace, a website. One link per line, up to 5.'), (function () {
+          var el = h('textarea', { name: 'otherSites', rows: '3', autocapitalize: 'off', spellcheck: 'false' });
+          el.value = d.otherSites || '';
+          el.addEventListener('input', function () { d.otherSites = el.value; });
+          return el;
+        })())
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'Seller rules' }),
