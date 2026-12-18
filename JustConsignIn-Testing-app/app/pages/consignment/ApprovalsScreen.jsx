@@ -1,9 +1,12 @@
 /* eslint-disable react/prop-types, jsx-a11y/label-has-associated-control */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, UserPlus, X } from 'lucide-react';
 import Header from '../../components/consignment/Header';
 import { money } from '../../lib/consignmentHelpers';
-import { WEIGHT_UNITS, gramsToUnit, unitToGrams, weightUnitOf } from '../../lib/recordDetails';
+import { WEIGHT_UNITS, gramsToUnit, unitToGrams, weightUnitOf as weightOf } from '../../lib/recordDetails';
+import { sellerListing } from '../../lib/itemFields';
+import { searchShopifyCategories } from '../../consignmentApi';
+import ShopifyProductPanel from '../../components/consignment/ShopifyProductPanel';
 import '../../styles/consignment-approvals.css';
 
 function shortDate(value) {
@@ -92,24 +95,47 @@ function ApplicantCard({ applicant, onSetStatus }) {
 }
 
 function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onDecline, onOpenConsignor }) {
-  const [title, setTitle] = useState(item.shopifyTitle || item.description || '');
-  const [price, setPrice] = useState(String(item.shopifyPrice || item.price || ''));
-  const [description, setDescription] = useState(item.productDescription || '');
   const parcel = item.parcel || {};
+  const [listing, setListing] = useState(() => sellerListing(
+    item,
+    parcel.weightG ? String(gramsToUnit(parcel.weightG, weightUnit)) : '',
+    weightOf(weightUnit),
+  ));
   const [box, setBox] = useState({
     lengthCm: parcel.lengthCm ? String(parcel.lengthCm) : '',
     widthCm: parcel.widthCm ? String(parcel.widthCm) : '',
     heightCm: parcel.heightCm ? String(parcel.heightCm) : '',
-    weight: parcel.weightG ? String(gramsToUnit(parcel.weightG, weightUnit)) : '',
   });
   const setBoxValue = (key) => (event) => setBox((current) => ({ ...current, [key]: event.target.value }));
-  const unitLabel = WEIGHT_UNITS[weightUnitOf(weightUnit)].label;
-  const boxReady = ['lengthCm', 'widthCm', 'heightCm', 'weight'].every((key) => Number(box[key]) > 0);
+  const unitLabel = WEIGHT_UNITS[weightOf(weightUnit)].label;
+  const boxReady = ['lengthCm', 'widthCm', 'heightCm'].every((key) => Number(box[key]) > 0) && Number(listing.weight) > 0;
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const share = Number(item.commissionPct ?? seller?.commissionPct ?? 0);
-  const priceNumber = Number(price);
+  const priceNumber = Number(listing.shopifyPrice);
+
+  // Start the Shopify category from the item's category, so it is never
+  // left blank. The store can change it before approving.
+  useEffect(() => {
+    if (listing.shopifyCategoryId || !item.category) return undefined;
+    let cancelled = false;
+    searchShopifyCategories(item.category)
+      .then((results) => {
+        const match = results?.[0];
+        if (!cancelled && match?.id) {
+          setListing((current) => (current.shopifyCategoryId ? current : {
+            ...current,
+            shopifyCategoryId: match.id,
+            shopifyCategoryName: match.fullName || match.name || '',
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [item.category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (task) => {
     setBusy(true);
@@ -120,22 +146,11 @@ function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onD
     }
   };
 
-  const photos = item.sellerPhotos?.length
-    ? item.sellerPhotos
-    : item.photo ? [{ id: item.photoId, url: item.photo }] : [];
+  const ready = tier2Enabled && listing.shopifyTitle.trim() && priceNumber > 0 && boxReady
+    && !listing.media?.some((entry) => entry.pending);
 
   return (
     <article className="consignment-card consignment-approval-card">
-      {photos.length > 0 && (
-        <div className="consignment-approval-photos">
-          {photos.map((photo) => (
-            <a key={photo.id || photo.url} href={photo.url} target="_blank" rel="noreferrer">
-              <img src={photo.url} alt="" />
-            </a>
-          ))}
-        </div>
-      )}
-
       <p className="consignment-approval-meta">
         {seller ? (
           <button type="button" className="consignment-link-button" onClick={() => onOpenConsignor(seller.id)}>
@@ -146,37 +161,34 @@ function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onD
         {item.submittedAt && ` · Sent ${shortDate(item.submittedAt)}`}
       </p>
       <p className="consignment-approval-meta">
-        {[item.brand, item.size && `Size ${item.size}`, item.condition, item.shipsFrom && `Ships from ${item.shipsFrom}`]
+        {[item.category, item.brand, item.size && `Size ${item.size}`, item.condition, item.shipsFrom && `Ships from ${item.shipsFrom}`]
           .filter(Boolean)
           .join(' · ')}
       </p>
 
-      <div className="consignment-approval-fields">
-        <label className="consignment-field">
-          <span className="consignment-label">Title</span>
-          <input className="consignment-input" value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <label className="consignment-field">
-          <span className="consignment-label">Price</span>
-          <input className="consignment-input" type="number" min="1" step="0.01" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
-        </label>
-      </div>
+      <p className="consignment-approval-meta">
+        This is the whole Shopify listing, filled in from what the seller sent. Check it, change anything, then approve.
+      </p>
+      <ShopifyProductPanel
+        shopifyForm={listing}
+        setShopifyForm={setListing}
+        tier2Enabled={tier2Enabled}
+        disabled={busy}
+        embedded
+        hideActions
+      />
+
       <div className="consignment-field">
         <span className="consignment-label">
-          Package{parcel.type ? ` (${parcel.type === 'custom' ? 'seller\'s own size' : parcel.type})` : ''}: length × width × height in cm, weight in {unitLabel} (your Shopify weight unit)
+          Packed size{parcel.type ? ` (${parcel.type === 'custom' ? 'seller\'s own box' : parcel.type})` : ''}: length × width × height in cm. The packed weight ({unitLabel}) is in the listing above.
         </span>
         <div className="consignment-approval-parcel">
           {[['lengthCm', 'L'], ['widthCm', 'W'], ['heightCm', 'H']].map(([key, label]) => (
             <input key={key} className="consignment-input" type="number" min="0.5" step="0.1" inputMode="decimal" aria-label={label} placeholder={label} value={box[key]} onChange={setBoxValue(key)} />
           ))}
-          <input className="consignment-input" type="number" min="0.01" step="0.01" inputMode="decimal" aria-label={`Weight in ${unitLabel}`} placeholder={unitLabel} value={box.weight} onChange={setBoxValue('weight')} />
         </div>
         {!boxReady && <span className="consignment-approval-meta">Shipping can't be priced without the package size and weight.</span>}
       </div>
-      <label className="consignment-field">
-        <span className="consignment-label">Description</span>
-        <textarea className="consignment-textarea" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} />
-      </label>
       {priceNumber > 0 && (
         <p className="consignment-approval-meta">
           Seller gets {money((priceNumber * share) / 100)} ({share}%), you keep {money((priceNumber * (100 - share)) / 100)}.
@@ -214,17 +226,18 @@ function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onD
           <button
             type="button"
             className="consignment-btn"
-            disabled={busy || !tier2Enabled || !title.trim() || !(priceNumber > 0) || !boxReady}
+            disabled={busy || !ready}
             onClick={() => run(() => onApprove(item.id, {
-              title: title.trim(),
+              title: listing.shopifyTitle.trim(),
               price: priceNumber,
-              productDescription: description,
+              productDescription: listing.productDescription,
+              listing,
               parcel: {
                 type: parcel.type || 'custom',
                 lengthCm: Number(box.lengthCm),
                 widthCm: Number(box.widthCm),
                 heightCm: Number(box.heightCm),
-                weightG: unitToGrams(box.weight, weightUnit),
+                weightG: unitToGrams(listing.weight, listing.weightUnit || weightUnit),
               },
             }))}
           >

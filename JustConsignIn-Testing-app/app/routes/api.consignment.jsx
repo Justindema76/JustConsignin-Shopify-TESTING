@@ -4,6 +4,7 @@ import { requireTier2 } from '../billing.server';
 import { consignmentLocations, resolveEnabledIds } from '../locations.server';
 import { toCountryCode } from '../lib/addressFormats';
 import { isSold } from '../lib/consignmentHelpers';
+import { SELLER_ITEM_TAGS, sellerListing, sellerSeo } from '../lib/itemFields';
 import {
   DECLINED,
   SUBMITTED,
@@ -1023,6 +1024,60 @@ async function activateForPos(admin, productId) {
   return updateData.productUpdate.product;
 }
 
+const PRODUCT_INVENTORY_ITEM_QUERY = `#graphql
+  query ProductInventoryItem($id: ID!) {
+    product(id: $id) { variants(first: 1) { nodes { inventoryItem { id } } } }
+  }
+`;
+
+// Shopify's "Packed dimensions" box only exists in its January 2027 API,
+// newer than the rest of the app uses, so this one update goes there
+// directly. If it fails, the listing still goes live; the size is kept in
+// JustConsignIn either way.
+const PACKED_DIMENSIONS_API = '2027-01';
+async function setPackedDimensions(admin, session, productId, parcel, weightUnit) {
+  try {
+    if (!session?.shop || !session?.accessToken || !parcel?.lengthCm) return false;
+    const data = await adminGraphql(admin, PRODUCT_INVENTORY_ITEM_QUERY, { id: productId });
+    const inventoryItemId = data.product?.variants?.nodes?.[0]?.inventoryItem?.id;
+    if (!inventoryItemId) return false;
+    const inches = ['POUNDS', 'OUNCES'].includes(weightUnit);
+    const size = (cm) => Math.ceil((inches ? cm / 2.54 : cm) * 10) / 10;
+    const response = await fetch(`https://${session.shop}/admin/api/${PACKED_DIMENSIONS_API}/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': session.accessToken },
+      body: JSON.stringify({
+        query: `mutation SetPackedDimensions($id: ID!, $input: InventoryItemInput!) {
+          inventoryItemUpdate(id: $id, input: $input) { userErrors { field message } }
+        }`,
+        variables: {
+          id: inventoryItemId,
+          input: {
+            measurement: {
+              packedDimensions: {
+                length: size(parcel.lengthCm),
+                width: size(parcel.widthCm),
+                height: size(parcel.heightCm),
+                unit: inches ? 'INCHES' : 'CENTIMETERS',
+              },
+            },
+          },
+        },
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    const problems = [...(payload.errors || []), ...(payload.data?.inventoryItemUpdate?.userErrors || [])];
+    if (!response.ok || problems.length) {
+      console.warn('Could not set packed dimensions', response.status, JSON.stringify(problems).slice(0, 500));
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.warn('Could not set packed dimensions', error?.message);
+    return false;
+  }
+}
+
 async function syncPosProduct(admin, item, consignor, merchantName, { consignment = true } = {}) {
   const setup = await getProductSetup(admin);
   const { posPublication, onlineStorePublication, metaPublication } = setup;
@@ -1445,7 +1500,7 @@ export async function loader({ request }) {
 }
 
 export async function action({ request }) {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
 
   try {
     const setup = await ensureMetaobjectsInstalled(admin);
@@ -1912,17 +1967,44 @@ export async function action({ request }) {
       if (parcelError) {
         return Response.json({ error: parcelError }, { status: 400 });
       }
-      const photoIds = (existing.sellerPhotoIds || []).filter(Boolean);
-      const tags = ['Marketplace', 'Ships from seller'];
+      // The full listing the store checked on the Approve card. Anything
+      // left blank is filled in from the item, so nothing goes live empty.
+      const sent = edits.listing && typeof edits.listing === 'object' ? edits.listing : {};
+      const defaults = sellerListing({ ...existing, shopifyTitle: title });
+      const pick = (key) => {
+        const value = sent[key];
+        return value == null || (typeof value === 'string' && !value.trim()) ? defaults[key] : value;
+      };
+      const sentMedia = Array.isArray(sent.media)
+        ? sent.media.filter((entry) => String(entry?.id || '').startsWith('gid://shopify/'))
+        : [];
+      const media = sentMedia.length
+        ? sentMedia.map((entry) => ({ id: entry.id }))
+        : (existing.sellerPhotoIds || []).filter(Boolean).map((id) => ({ id }));
+      const tags = String(pick('tags') || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+      for (const tag of SELLER_ITEM_TAGS) if (!tags.includes(tag)) tags.push(tag);
+      const seo = sellerSeo({
+        title, brand: pick('vendor'), size: existing.size, condition: existing.condition,
+        description: existing.productDescription,
+      });
       const listing = {
         description: title,
         shopifyTitle: title,
         price,
         shopifyPrice: price,
         productDescription,
-        vendor: existing.brand || '',
+        vendor: pick('vendor'),
+        productType: pick('productType'),
         tags,
-        photoId: photoIds[0] || existing.photoId,
+        collections: Array.isArray(sent.collections) ? sent.collections : defaults.collections,
+        shopifyCategoryId: String(sent.shopifyCategoryId || '').startsWith('gid://shopify/TaxonomyCategory/')
+          ? sent.shopifyCategoryId
+          : '',
+        shopifyCategoryName: sent.shopifyCategoryId ? String(sent.shopifyCategoryName || '') : '',
+        shopifyHandle: String(sent.shopifyHandle || '').trim(),
+        seoTitle: String(sent.seoTitle || '').trim().slice(0, 70) || seo.seoTitle,
+        seoDescription: String(sent.seoDescription || '').trim().slice(0, 320) || seo.seoDescription,
+        photoId: media[0]?.id || existing.photoId,
         sku: existing.itemNumber,
         publishOnline: true,
         publishToPos: false,
@@ -1933,6 +2015,15 @@ export async function action({ request }) {
         weight: gramsToUnit(parcel.weightG, current.shop?.weightUnit),
         weightUnit: weightUnitOf(current.shop?.weightUnit),
       };
+      if (!listing.shopifyCategoryId && existing.category) {
+        // No Shopify category picked: use the closest match to the item's.
+        const found = await adminGraphql(admin, TAXONOMY_SEARCH_QUERY, { search: existing.category }).catch(() => null);
+        const match = (found?.taxonomy?.categories?.nodes || []).find((entry) => !entry.isArchived);
+        if (match) {
+          listing.shopifyCategoryId = match.id;
+          listing.shopifyCategoryName = match.fullName;
+        }
+      }
       // Sellers ship their own items, so they are sold online only, never at
       // the counter.
       const product = await syncPosProduct(
@@ -1940,18 +2031,14 @@ export async function action({ request }) {
         {
           ...existing,
           ...listing,
-          productDescription: [
-            productDescription,
-            existing.condition ? `Condition: ${existing.condition}` : '',
-            existing.size ? `Size: ${existing.size}` : '',
-          ].filter(Boolean).join('\n'),
-          media: photoIds.map((id) => ({ id })),
+          media,
           publishMeta: false,
-          shopifyStatus: 'ACTIVE',
+          shopifyStatus: sent.shopifyStatus === 'DRAFT' ? 'DRAFT' : 'ACTIVE',
         },
         consignor,
         current.shop?.name,
       );
+      await setPackedDimensions(admin, session, product.id, parcel, current.shop?.weightUnit);
       const saved = await upsert(
         admin,
         'consignment_item',
@@ -2247,10 +2334,13 @@ export async function action({ request }) {
         productSource.publishToPos = false;
         productSource.publishOnline = true;
         const tags = String(productSource.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
-        for (const tag of ['Marketplace', 'Ships from seller']) if (!tags.includes(tag)) tags.push(tag);
+        for (const tag of SELLER_ITEM_TAGS) if (!tags.includes(tag)) tags.push(tag);
         productSource.tags = tags.join(', ');
       }
       const product = await syncPosProduct(admin, productSource, consignor, current.shop?.name);
+      if (existing.source === 'seller') {
+        await setPackedDimensions(admin, session, product.id, existing.parcel, current.shop?.weightUnit);
+      }
       const saved = await upsert(
         admin,
         'consignment_item',

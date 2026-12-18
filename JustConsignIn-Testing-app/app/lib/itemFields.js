@@ -55,3 +55,71 @@ export function buildShopifyAutoFill(item = {}) {
     seoDescription: '',
   };
 }
+
+// Tags every seller-shipped item carries. "Consignment" puts it in the
+// store's Consignment collection like every other consignment item.
+export const SELLER_ITEM_TAGS = ['Consignment', 'Marketplace', 'Ships from seller'];
+
+function clip(text, max) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim();
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 20)).trim()}\u2026`;
+}
+
+// Search engine title and description, written from the item itself.
+export function sellerSeo({ title, brand, size, condition, description }) {
+  const name = String(title || '').trim();
+  const maker = String(brand || '').trim();
+  const seoTitle = clip(
+    maker && !name.toLowerCase().includes(maker.toLowerCase()) ? `${name} \u2013 ${maker}` : name,
+    70,
+  );
+  const facts = [maker, size ? `size ${size}` : '', condition ? `${condition} condition` : '']
+    .filter(Boolean)
+    .join(', ');
+  const seoDescription = clip(
+    [String(description || '').trim(), facts ? `${facts.charAt(0).toUpperCase()}${facts.slice(1)}.` : '']
+      .filter(Boolean)
+      .join(' '),
+    160,
+  );
+  return { seoTitle, seoDescription };
+}
+
+// The full Shopify listing for a seller's item, filled in from what the
+// seller posted, ready for the store to check before it goes live.
+export function sellerListing(item = {}, weight = '', weightUnit = 'KILOGRAMS') {
+  const title = String(item.shopifyTitle || item.description || '').trim();
+  const sellerText = String(item.productDescription || '').trim();
+  const photos = item.sellerPhotos?.length
+    ? item.sellerPhotos
+    : item.photo ? [{ id: item.photoId, url: item.photo }] : [];
+  return {
+    shopifyTitle: title,
+    shopifyPrice: item.shopifyPrice ?? item.price ?? '',
+    productDescription: [
+      sellerText,
+      item.condition ? `Condition: ${item.condition}` : '',
+      item.size ? `Size: ${item.size}` : '',
+    ].filter(Boolean).join('\n'),
+    vendor: item.brand || '',
+    productType: item.category || '',
+    tags: SELLER_ITEM_TAGS.join(', '),
+    collections: ['Consignment'],
+    shopifyCategoryId: item.shopifyCategoryId || '',
+    shopifyCategoryName: item.shopifyCategoryName || '',
+    shopifyHandle: '',
+    sku: item.itemNumber || '',
+    weight,
+    weightUnit,
+    media: photos.map((photo) => ({ id: photo.id, url: photo.url, alt: title })),
+    photo: photos[0]?.url || null,
+    photoId: photos[0]?.id || null,
+    shopifyStatus: 'ACTIVE',
+    publishToPos: false,
+    publishOnline: true,
+    publishMeta: false,
+    ...sellerSeo({ title, brand: item.brand, size: item.size, condition: item.condition, description: sellerText }),
+  };
+}

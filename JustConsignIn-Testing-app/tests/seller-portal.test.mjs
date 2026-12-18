@@ -340,3 +340,20 @@ test('package weight converts to the store weight unit, rounded up', async () =>
   assert.equal(gramsToUnit(1200, 'nonsense'), 1.2);
   assert.equal(Math.round(unitToGrams(2, 'POUNDS')), 907);
 });
+
+test('a seller item gets a full Shopify listing, SEO included', async () => {
+  const { sellerListing, sellerSeo } = await import('../app/lib/itemFields.js');
+  const listing = sellerListing({
+    description: 'Bauer skates', shopifyTitle: 'Bauer skates', productDescription: 'Worn twice.',
+    brand: 'Bauer', size: '9', condition: 'Like new', category: 'Sporting Goods', price: 120, itemNumber: '7-001',
+    sellerPhotos: [{ id: 'gid://shopify/MediaImage/1', url: 'https://x/1.jpg' }],
+  });
+  assert.equal(listing.seoTitle, 'Bauer skates');
+  assert.equal(listing.seoDescription, 'Worn twice. Bauer, size 9, Like new condition.');
+  assert.equal(listing.productType, 'Sporting Goods');
+  assert.equal(listing.tags, 'Consignment, Marketplace, Ships from seller');
+  assert.equal(listing.publishToPos, false);
+  assert.equal(listing.media[0].id, 'gid://shopify/MediaImage/1');
+  assert.equal(sellerSeo({ title: 'Leafs jersey', brand: 'CCM' }).seoTitle, 'Leafs jersey – CCM');
+  assert.ok(sellerSeo({ title: 'x', description: 'word '.repeat(80) }).seoDescription.length <= 160);
+});
