@@ -406,3 +406,16 @@ test('seller details for the product: ships-from public, the rest admin only', a
   const publicOnes = SELLER_PRODUCT_FIELDS.filter((entry) => entry.storefront === 'PUBLIC_READ').map((entry) => entry.key);
   assert.deepEqual(publicOnes, ['ships_from']);
 });
+
+test('Shopify category is picked only on an exact name match', async () => {
+  const { exactShopifyCategory, shopifyCategorySearches } = await import('../app/lib/recordDetails.js');
+  const hits = [
+    { id: '1', fullName: 'Apparel & Accessories > Clothing > Activewear > Sports Bras' },
+    { id: '2', fullName: 'Arts & Entertainment > Hobbies & Creative Arts > Collectibles > Sports Collectibles' },
+  ];
+  assert.equal(exactShopifyCategory(hits, 'Sports memorabilia'), null);
+  assert.equal(exactShopifyCategory(hits, 'Sports Collectibles').id, '2');
+  assert.deepEqual(shopifyCategorySearches('Sports memorabilia', 'memorabilia'), ['Sports memorabilia', 'Sports Collectibles']);
+  assert.deepEqual(shopifyCategorySearches('Shoes', 'shoes'), ['Shoes']);
+  assert.deepEqual(shopifyCategorySearches('Accessories', 'other'), ['Accessories']);
+});

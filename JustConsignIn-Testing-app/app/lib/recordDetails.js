@@ -134,6 +134,36 @@ export const ITEM_SPECIFICS = {
   other: [],
 };
 
+// Shopify's own category for each kind, searched by name. The match must
+// be exact: a loose first hit can be absurd ("Sports memorabilia" once
+// came back as "Sports Bras").
+export const KIND_SHOPIFY_CATEGORY = {
+  clothing: 'Clothing',
+  shoes: 'Shoes',
+  memorabilia: 'Sports Collectibles',
+  cards: 'Collectible Trading Cards',
+  other: '',
+};
+
+// Search terms to try, best first: the store's category name, then the
+// Shopify category for its kind.
+export function shopifyCategorySearches(category, kind) {
+  return [category, KIND_SHOPIFY_CATEGORY[kindOf(kind)]]
+    .map((term) => String(term || '').trim())
+    .filter((term, index, list) => term && list.findIndex((other) => other.toLowerCase() === term.toLowerCase()) === index);
+}
+
+// The result whose own name (the last part of the path) is the term, or
+// nothing.
+export function exactShopifyCategory(results, term) {
+  const wanted = String(term || '').trim().toLowerCase();
+  return (results || []).find((entry) => {
+    if (!entry || entry.isArchived) return false;
+    const path = String(entry.fullName || entry.name || '');
+    return path.split('>').pop().trim().toLowerCase() === wanted;
+  }) || null;
+}
+
 // Kinds where the size box is asked for.
 export const SIZED_KINDS = ['clothing', 'shoes'];
 export const PHOTO_HINTS = {

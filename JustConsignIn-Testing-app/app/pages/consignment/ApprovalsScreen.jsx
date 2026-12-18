@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Check, UserPlus, X } from 'lucide-react';
 import Header from '../../components/consignment/Header';
 import { money } from '../../lib/consignmentHelpers';
-import { WEIGHT_UNITS, gramsToUnit, unitToGrams, weightUnitOf as weightOf } from '../../lib/recordDetails';
+import { WEIGHT_UNITS, exactShopifyCategory, gramsToUnit, guessKind, shopifyCategorySearches, unitToGrams, weightUnitOf as weightOf } from '../../lib/recordDetails';
 import { sellerListing } from '../../lib/itemFields';
 import { searchShopifyCategories } from '../../consignmentApi';
 import ShopifyProductPanel from '../../components/consignment/ShopifyProductPanel';
@@ -115,14 +115,19 @@ function SubmissionCard({ item, seller, tier2Enabled, weightUnit, onApprove, onD
   const share = Number(item.commissionPct ?? seller?.commissionPct ?? 0);
   const priceNumber = Number(listing.shopifyPrice);
 
-  // Start the Shopify category from the item's category, so it is never
-  // left blank. The store can change it before approving.
+  // Start the Shopify category from the item's category when there is an
+  // exact match; otherwise it is left for the store to pick.
   useEffect(() => {
     if (listing.shopifyCategoryId || !item.category) return undefined;
     let cancelled = false;
-    searchShopifyCategories(item.category)
-      .then((results) => {
-        const match = results?.[0];
+    (async () => {
+      for (const term of shopifyCategorySearches(item.category, item.specifics?.kind || guessKind(item.category))) {
+        const match = exactShopifyCategory(await searchShopifyCategories(term), term);
+        if (match) return match;
+      }
+      return null;
+    })()
+      .then((match) => {
         if (!cancelled && match?.id) {
           setListing((current) => (current.shopifyCategoryId ? current : {
             ...current,

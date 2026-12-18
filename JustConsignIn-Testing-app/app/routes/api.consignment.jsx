@@ -17,6 +17,9 @@ import {
   parcelProblem,
   parseConsignorDetails,
   parseItemDetails,
+  exactShopifyCategory,
+  guessKind,
+  shopifyCategorySearches,
 } from '../lib/recordDetails';
 import { parseSellerProgram } from '../seller-program.server';
 
@@ -2038,9 +2041,13 @@ export async function action({ request }) {
         }
       }
       if (!listing.shopifyCategoryId && existing.category) {
-        // No Shopify category picked: use the closest match to the item's.
-        const found = await adminGraphql(admin, TAXONOMY_SEARCH_QUERY, { search: existing.category }).catch(() => null);
-        const match = (found?.taxonomy?.categories?.nodes || []).find((entry) => !entry.isArchived);
+        // No Shopify category picked: use an exact match, never a guess.
+        let match = null;
+        for (const term of shopifyCategorySearches(existing.category, existing.specifics?.kind || guessKind(existing.category))) {
+          const found = await adminGraphql(admin, TAXONOMY_SEARCH_QUERY, { search: term }).catch(() => null);
+          match = exactShopifyCategory(found?.taxonomy?.categories?.nodes, term);
+          if (match) break;
+        }
         if (match) {
           listing.shopifyCategoryId = match.id;
           listing.shopifyCategoryName = match.fullName;
