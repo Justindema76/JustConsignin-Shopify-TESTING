@@ -10,6 +10,7 @@ import {
   SellerError,
   applyToSell,
   getSellerState,
+  shipItem,
   submitItem,
   withdrawItem,
 } from '../seller-portal.server';
@@ -70,6 +71,10 @@ export async function action({ request }) {
     if (body.operation === 'apply') {
       await applyToSell(admin, customerId, body);
       return Response.json({ ok: true, message: 'Thanks! The store will review your application.' }, { headers: NO_STORE });
+    }
+    if (body.operation === 'ship') {
+      await shipItem(admin, customerId, body);
+      return Response.json({ ok: true, message: 'Marked as shipped. The buyer was emailed the tracking.' }, { headers: NO_STORE });
     }
     if (body.operation === 'withdraw') {
       await withdrawItem(admin, customerId, String(body.itemId || ''));

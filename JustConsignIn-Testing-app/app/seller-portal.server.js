@@ -26,6 +26,7 @@ import {
   SIZED_KINDS,
   cleanSpecifics,
 } from './lib/recordDetails.js';
+import { CARRIERS, cleanTracking, fulfillItem, itemShipping, loadOrders } from './seller-orders.server.js';
 
 const MAX_PHOTOS = 12;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -198,6 +199,8 @@ function mapItem(node) {
     productActive: product?.status === 'ACTIVE',
     salePrice: value.sale_price == null ? null : Number(value.sale_price),
     dateSold: value.date_sold || '',
+    orderId: value.order_id || '',
+    orderName: value.order_name || '',
     paidOut: value.paid_out === true || value.paid_out === 'true',
     details,
   };
@@ -233,7 +236,33 @@ function forSeller(item) {
     dateSold: sold ? item.dateSold : '',
     salePrice,
     earnings: sold ? Math.round(salePrice * item.commissionPct) / 100 : null,
+    shipping: item.shipping || null,
   };
+}
+
+// Seller items that sold and are not paid out yet: the ones that may still
+// need shipping. Adds where each stands from its Shopify order.
+async function withShipping(admin, items, program) {
+  const needs = items.filter((item) =>
+    item.details.source === 'seller'
+    && item.orderId
+    && !item.paidOut
+    && (item.status === 'Sold' || item.dateSold));
+  if (!needs.length) return { addressAllowed: true };
+  let loaded = { orders: new Map(), addressAllowed: true };
+  try {
+    loaded = await loadOrders(admin, needs.map((item) => item.orderId));
+  } catch (error) {
+    console.error('Could not load seller orders', error);
+  }
+  for (const item of needs) {
+    item.shipping = itemShipping(item, loaded.orders.get(item.orderId), {
+      shipWithinDays: program.shipWithinDays,
+      addressAllowed: loaded.addressAllowed,
+    });
+    item.order = loaded.orders.get(item.orderId) || null;
+  }
+  return { addressAllowed: loaded.addressAllowed };
 }
 
 async function loadPortal(admin) {
@@ -275,13 +304,15 @@ export async function getSellerState(admin, customerId) {
     minPhotos: MIN_PHOTOS,
     minDescription: MIN_DESCRIPTION,
     maxPhotos: MAX_PHOTOS,
+    carriers: CARRIERS,
   };
   if (!seller) return { ...base, seller: null };
 
   const status = seller.details.sellerStatus || 'approved';
+  const own = status === 'approved' ? portal.items.filter((item) => item.consignorId === seller.id) : [];
+  await withShipping(admin, own, portal.program);
   const items = status === 'approved'
-    ? portal.items
-      .filter((item) => item.consignorId === seller.id)
+    ? own
       .map(forSeller)
       .filter((item) => item.stage !== 'other')
       .sort((a, b) => String(b.submittedAt || b.dateSold).localeCompare(String(a.submittedAt || a.dateSold)))
@@ -307,8 +338,73 @@ export async function getSellerState(admin, customerId) {
       live: items.filter((item) => item.stage === 'live').length,
       waiting: items.filter((item) => item.stage === 'waiting').length,
       sold: items.filter((item) => item.stage === 'sold' || item.stage === 'paid').length,
+      toShip: items.filter((item) => ['to_ship', 'late'].includes(item.shipping?.status)).length,
     },
   };
+}
+
+// The seller enters the carrier and tracking; the item is marked shipped in
+// Shopify (the buyer gets the tracking email) and saved on the item.
+export async function shipItem(admin, customerId, input) {
+  if (!customerId) throw new SellerError('Sign in first.', 401);
+  const tracking = cleanTracking(input);
+  if (tracking.problem) throw new SellerError(tracking.problem);
+  const portal = await loadPortal(admin);
+  const seller = findSeller(portal, customerId);
+  const item = seller && (seller.details.sellerStatus || 'approved') === 'approved' && portal.items.find(
+    (entry) => entry.handle === String(input.itemId || '') && entry.consignorId === seller.id,
+  );
+  if (!item || !item.orderId) throw new SellerError('That item is not waiting to ship.', 404);
+  await withShipping(admin, [item], portal.program);
+  if (!['to_ship', 'late'].includes(item.shipping?.status)) {
+    throw new SellerError(item.shipping?.status === 'shipped'
+      ? 'This item is already marked shipped.'
+      : 'That item is not waiting to ship. Contact the store.', 409);
+  }
+  let shipment;
+  try {
+    shipment = await fulfillItem(admin, item, item.order, tracking);
+  } catch (error) {
+    if (error.code) throw new SellerError(error.message, 409);
+    console.error('Could not mark seller item shipped', error);
+    throw new SellerError('Shopify did not accept that. Check the tracking number and try again.', 502);
+  }
+  const saved = await graphql(admin, UPSERT_MUTATION, {
+    handle: { type: 'consignment_item', handle: item.handle },
+    metaobject: { fields: [field('notes', itemDetails({ ...item.details, shipment }))] },
+  });
+  assertNoErrors(saved.metaobjectUpsert, 'Shipped, but could not save the tracking on the item');
+  return shipment;
+}
+
+// Every seller item that sold and still needs shipping or payout, for the
+// store owner's "Seller orders" screen.
+export async function getSellerOrders(admin) {
+  const portal = await loadPortal(admin);
+  const { addressAllowed } = await withShipping(admin, portal.items, portal.program);
+  const sellers = new Map(portal.consignors.map((entry) => [entry.id, entry]));
+  const rows = portal.items
+    .filter((item) => item.shipping)
+    .map((item) => {
+      const seller = sellers.get(item.consignorId);
+      return {
+        handle: item.handle,
+        itemNumber: item.itemNumber,
+        title: item.title,
+        photo: item.photo,
+        seller: seller ? `#${seller.number} ${[seller.firstName, seller.lastName].filter(Boolean).join(' ')}`.trim() : '',
+        sellerEmail: seller?.email || '',
+        sellerPhone: seller?.phone || '',
+        orderId: item.orderId,
+        orderName: item.orderName,
+        dateSold: item.dateSold,
+        salePrice: item.salePrice,
+        ...item.shipping,
+      };
+    });
+  const order = { late: 0, to_ship: 1, unknown: 2, shipped: 3, cancelled: 4 };
+  rows.sort((a, b) => (order[a.status] - order[b.status]) || String(a.shipBy).localeCompare(String(b.shipBy)));
+  return { rows, addressAllowed, shipWithinDays: portal.program.shipWithinDays };
 }
 
 export async function applyToSell(admin, customerId, input) {

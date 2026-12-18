@@ -400,6 +400,7 @@ export function parseItemDetails(rawValue) {
     shipsFrom: '',
     parcel: cleanParcel(null),
     specifics: null,
+    shipment: null,
   };
   if (!rawValue) return fallback;
   try {
@@ -458,5 +459,6 @@ export function itemDetails(value) {
     shipsFrom: value.shipsFrom || '',
     parcel: cleanParcel(value.parcel),
     specifics: value.specifics && typeof value.specifics === 'object' ? value.specifics : null,
+    shipment: value.shipment && typeof value.shipment === 'object' ? value.shipment : null,
   });
 }

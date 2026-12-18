@@ -78,6 +78,14 @@ export const SELLER_PAGE_LIQUID = String.raw`
   .jci-badge.sold { background: #dbeafe; color: #1e3a8a; }
   .jci-badge.paid { background: #e5e7eb; color: #1f2937; }
   .jci-badge.declined { background: #fee2e2; color: #7f1d1d; }
+  .jci-badge.to_ship { background: #fff4d6; color: #7a4b00; }
+  .jci-badge.late { background: #fee2e2; color: #7f1d1d; }
+  .jci-badge.shipped { background: #dcfce7; color: #14532d; }
+  .jci-badge.cancelled { background: #e5e7eb; color: #1f2937; }
+  .jci-ship { margin-top: 10px; display: grid; gap: 10px; }
+  .jci-address { white-space: pre-line; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.05); font-size: 15px; }
+  .jci-ship .jci-btn { width: 100%; }
+  .jci-item.urgent { border-color: #b45309; border-width: 2px; }
   .jci-reason { margin-top: 6px; font-size: 14px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; color: #7f1d1d; }
   .jci-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .jci-link { background: none; border: 0; padding: 8px 0; min-height: 40px; font: inherit; font-size: 14px; text-decoration: underline; color: inherit; cursor: pointer; }
@@ -101,6 +109,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
   var showForm = false;
   var busy = false;
   var confirmRemove = '';
+  var shipForms = {};
 
   function h(tag, attrs, children) {
     var el = document.createElement(tag);
@@ -540,6 +549,67 @@ export const SELLER_PAGE_LIQUID = String.raw`
 
   var LABELS = { waiting: 'Waiting for approval', live: 'Live', sold: 'Sold', paid: 'Paid', declined: 'Not approved' };
 
+  function needsShipping(item) {
+    return Boolean(item.shipping && (item.shipping.status === 'to_ship' || item.shipping.status === 'late'));
+  }
+
+  function shipBadge(item) {
+    var s = item.shipping;
+    if (!s) return null;
+    if (s.status === 'to_ship') return h('span', { class: 'jci-badge to_ship', text: s.shipBy ? 'Ship by ' + date(s.shipBy) : 'Ready to ship' });
+    if (s.status === 'late') return h('span', { class: 'jci-badge late', text: 'Late: ship now' });
+    if (s.status === 'shipped') return h('span', { class: 'jci-badge shipped', text: 'Shipped' });
+    if (s.status === 'cancelled') return h('span', { class: 'jci-badge cancelled', text: 'Order cancelled' });
+    return null;
+  }
+
+  function renderShipped(item) {
+    var s = item.shipping;
+    var parts = [];
+    if (s.shippedAt) parts.push('Shipped ' + date(s.shippedAt));
+    if (s.carrier) parts.push(s.carrier);
+    var bits = [h('small', { text: parts.join(' \u00b7 ') })];
+    if (s.tracking) {
+      bits.push(s.trackingUrl
+        ? h('a', { class: 'jci-link', href: s.trackingUrl, target: '_blank', rel: 'noopener', text: 'Tracking ' + s.tracking })
+        : h('small', { text: 'Tracking ' + s.tracking }));
+    }
+    return h('div', { class: 'jci-ship' }, bits);
+  }
+
+  function renderShipForm(item) {
+    var s = item.shipping;
+    var draft = shipForms[item.id] || (shipForms[item.id] = { carrier: '', otherCarrier: '', tracking: '' });
+    var carrier = h('select', { required: true, onchange: function (e) { draft.carrier = e.target.value; render(); } },
+      [h('option', { value: '', text: 'Choose...' })].concat((state.carriers || []).map(function (name) {
+        return h('option', { value: name, text: name, selected: draft.carrier === name });
+      })));
+    var other = h('input', { type: 'text', autocomplete: 'off', value: draft.otherCarrier, oninput: function (e) { draft.otherCarrier = e.target.value; } });
+    var tracking = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text', value: draft.tracking, oninput: function (e) { draft.tracking = e.target.value; } });
+    var where = s.address && s.address.length
+      ? h('div', { class: 'jci-address', text: s.address.join('\n') })
+      : h('p', { class: 'jci-hint', style: 'margin:0', text: 'The store will send you the shipping address.' });
+    return h('div', { class: 'jci-ship' }, [
+      h('div', { class: 'jci-field' }, [h('span', { text: 'Ship to' }), where]),
+      s.orderName ? h('small', { text: 'Order ' + s.orderName + '. Put this number on or in the package.' }) : null,
+      h('label', { class: 'jci-field' }, [h('span', { text: 'Carrier' }), carrier]),
+      draft.carrier === 'Other' ? h('label', { class: 'jci-field' }, [h('span', { text: 'Carrier name' }), other]) : null,
+      h('label', { class: 'jci-field' }, [h('span', { text: 'Tracking number' }), tracking]),
+      h('button', {
+        class: 'jci-btn',
+        type: 'button',
+        disabled: busy,
+        text: busy ? 'Saving\u2026' : 'Mark as shipped',
+        onclick: function () {
+          run(function () {
+            return send({ operation: 'ship', itemId: item.id, carrier: draft.carrier, otherCarrier: draft.otherCarrier, tracking: draft.tracking })
+              .then(function (data) { delete shipForms[item.id]; return data; });
+          });
+        }
+      })
+    ]);
+  }
+
   function renderItem(item) {
     var lines = [money(item.price)];
     if (item.size) lines.push('Size ' + item.size);
@@ -567,15 +637,21 @@ export const SELLER_PAGE_LIQUID = String.raw`
       }));
     }
 
-    return h('div', { class: 'jci-item' }, [
+    var ship = null;
+    if (needsShipping(item)) ship = renderShipForm(item);
+    else if (item.shipping && item.shipping.status === 'shipped') ship = renderShipped(item);
+
+    return h('div', { class: 'jci-item' + (needsShipping(item) ? ' urgent' : '') }, [
       item.photo ? h('img', { src: item.photo, alt: '' }) : h('div', { class: 'jci-noimg' }),
       h('div', {}, [
         h('h3', { text: item.title }),
         h('small', { text: lines.join(' \u00b7 ') }),
         h('span', { class: 'jci-badge ' + item.stage, text: LABELS[item.stage] || item.stage }),
+        shipBadge(item),
         detail.length ? h('small', { text: detail.join(' \u00b7 ') }) : null,
         item.declineReason ? h('div', { class: 'jci-reason', text: 'Why: ' + item.declineReason }) : null,
-        actions.length ? h('div', { class: 'jci-actions' }, actions) : null
+        actions.length ? h('div', { class: 'jci-actions' }, actions) : null,
+        ship
       ])
     ]);
   }
@@ -588,12 +664,15 @@ export const SELLER_PAGE_LIQUID = String.raw`
       h('div', { class: 'jci-stat' }, [h('span', { text: 'Live' }), h('b', { text: String(t.live) })]),
       h('div', { class: 'jci-stat' }, [h('span', { text: 'Waiting for approval' }), h('b', { text: String(t.waiting) })])
     ]);
-    var counts = { all: state.items.length, live: 0, waiting: 0, sold: 0, declined: 0 };
+    var counts = { all: state.items.length, ship: 0, live: 0, waiting: 0, sold: 0, declined: 0 };
     state.items.forEach(function (item) {
       var key = item.stage === 'paid' ? 'sold' : item.stage;
       if (counts[key] !== undefined) counts[key] += 1;
+      if (needsShipping(item)) counts.ship += 1;
     });
     var chipDefs = [['all', 'All'], ['live', 'Live'], ['waiting', 'Waiting'], ['sold', 'Sold'], ['declined', 'Not approved']];
+    if (counts.ship) chipDefs.splice(1, 0, ['ship', 'To ship']);
+    if (filter === 'ship' && !counts.ship) filter = 'all';
     var chips = h('div', { class: 'jci-chips', role: 'group', 'aria-label': 'Show items' }, chipDefs.map(function (def) {
       return h('button', {
         type: 'button',
@@ -606,14 +685,19 @@ export const SELLER_PAGE_LIQUID = String.raw`
     var shown = state.items.filter(function (item) {
       if (filter === 'all') return true;
       if (filter === 'sold') return item.stage === 'sold' || item.stage === 'paid';
+      if (filter === 'ship') return needsShipping(item);
       return item.stage === filter;
-    });
+    }).sort(function (a, b) { return (needsShipping(b) ? 1 : 0) - (needsShipping(a) ? 1 : 0); });
+    var shipAlert = counts.ship
+      ? h('div', { class: 'jci-alert error', role: 'status', text: counts.ship === 1 ? 'You have 1 sold item to ship.' : 'You have ' + counts.ship + ' sold items to ship.' })
+      : null;
     return h('div', {}, [
       h('div', { class: 'jci-row', style: 'margin:0 0 16px' }, [
         h('h2', { text: 'Hi, ' + (state.seller.firstName || 'there'), style: 'margin:0' }),
         showForm ? null : h('button', { class: 'jci-btn', type: 'button', text: '+ Post an item', onclick: function () { showForm = true; notice = null; render(); } })
       ]),
       showForm ? renderPostForm() : null,
+      shipAlert,
       stats,
       chips,
       shown.length
