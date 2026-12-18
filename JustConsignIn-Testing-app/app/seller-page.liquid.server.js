@@ -38,6 +38,13 @@ export const SELLER_PAGE_LIQUID = String.raw`
   .jci-field { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
   .jci-field input, .jci-field select, .jci-field textarea { font: inherit; font-weight: 400; min-height: 44px; padding: 10px 12px; border: 1px solid rgba(0,0,0,.35); border-radius: 8px; background: #fff; color: #111; width: 100%; }
   .jci-field textarea { min-height: 110px; }
+  .jci-sell input, .jci-sell select, .jci-sell textarea { font-size: 16px !important; }
+  @media (max-width: 600px) {
+    .jci-sell { padding: 20px 4px 48px; }
+    .jci-card { padding: 16px 14px; }
+    .jci-form .jci-btn[type=submit] { width: 100%; }
+    .jci-terms { max-height: 45vh; }
+  }
   .jci-check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
   .jci-check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
   .jci-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; }
@@ -49,6 +56,10 @@ export const SELLER_PAGE_LIQUID = String.raw`
   .jci-terms { white-space: pre-line; font-size: 14px; max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px; background: rgba(0,0,0,.05); }
   .jci-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
   .jci-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+  .jci-thumb { position: relative; }
+  .jci-thumb button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 999px; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+  .jci-photo-btn { position: relative; display: flex; align-items: center; justify-content: center; min-height: 64px; padding: 12px; border: 2px dashed rgba(0,0,0,.3); border-radius: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+  .jci-photo-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   .jci-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
   .jci-chip { min-height: 40px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(0,0,0,.25); background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
   .jci-chip.on { background: #111; color: #fff; border-color: #111; }
@@ -238,8 +249,8 @@ export const SELLER_PAGE_LIQUID = String.raw`
           field('Last name', input('lastName', { autocomplete: 'family-name', required: true }))
         ]),
         h('div', { class: 'jci-grid2' }, [
-          field('Email', input('email', { type: 'email', autocomplete: 'email', required: true })),
-          field(label('Phone', 'so we can reach you about a sale'), input('phone', { type: 'tel', autocomplete: 'tel', required: true }))
+          field('Email', input('email', { type: 'email', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', required: true })),
+          field(label('Phone', 'so we can reach you about a sale'), input('phone', { type: 'tel', inputmode: 'tel', autocomplete: 'tel', required: true }))
         ])
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
@@ -251,19 +262,19 @@ export const SELLER_PAGE_LIQUID = String.raw`
           field('Province or state', input('province', { autocomplete: 'address-level1', required: true }))
         ]),
         h('div', { class: 'jci-grid2' }, [
-          field('Postal code', input('postalCode', { autocomplete: 'postal-code', required: true })),
+          field('Postal code', input('postalCode', { autocomplete: 'postal-code', autocapitalize: 'characters', spellcheck: 'false', required: true })),
           field('Country', input('country', { autocomplete: 'country-name', required: true }))
         ])
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'Getting paid' }),
-        field(label('E-Transfer email', 'where your payouts go'), input('payoutEmail', { type: 'email', required: true }))
+        field(label('E-Transfer email', 'where your payouts go'), input('payoutEmail', { type: 'email', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', required: true }))
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'What you sell' }),
         h('div', { class: 'jci-tags' }, categoryBoxes),
         field(label('Tell us more', 'optional'), input('categoryNote', { placeholder: 'e.g. vintage NHL jerseys, signed cards' })),
-        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { placeholder: 'instagram.com/yourname' }))
+        field(label('Where you sell now', 'optional: Instagram, eBay, Marketplace or a website'), input('link', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'instagram.com/yourname' }))
       ]),
       h('fieldset', { class: 'jci-fieldset' }, [
         h('legend', { text: 'Seller rules' }),
@@ -279,36 +290,66 @@ export const SELLER_PAGE_LIQUID = String.raw`
     ]);
   }
 
-  function renderPostForm() {
-    var photos = h('input', { type: 'file', name: 'photos', accept: 'image/*', multiple: true, required: true });
-    var thumbs = h('div', { class: 'jci-thumbs' });
-    var title = h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Curtis Joseph Leafs jersey' });
-    var brand = h('input', { name: 'brand', maxlength: '80' });
-    var size = h('input', { name: 'size', maxlength: '40' });
-    var condition = h('select', { name: 'condition', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
-      state.conditions.map(function (value) { return h('option', { value: value, text: value }); })
-    ));
-    var price = h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true });
-    var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
-    var description = h('textarea', { name: 'description', maxlength: '2000', placeholder: 'Anything a buyer should know: flaws, measurements, history.' });
-    var shipsFrom = h('input', { name: 'shipsFrom', maxlength: '120', placeholder: 'City, Province' });
+  // What the seller has picked and typed so far, so an error or a second
+  // round of photo picking doesn't lose anything.
+  var postDraft = null;
 
-    photos.addEventListener('change', function () {
+  function renderPostForm() {
+    if (!postDraft) postDraft = { files: [], title: '', brand: '', size: '', condition: '', price: '', description: '', shipsFrom: '' };
+    var d = postDraft;
+    function keep(el, key) {
+      el.value = d[key] || '';
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () { d[key] = el.value; });
+      return el;
+    }
+    var photos = h('input', { type: 'file', name: 'photos', accept: 'image/*', multiple: true, 'aria-label': 'Add photos' });
+    var photoLabel = h('span');
+    var thumbs = h('div', { class: 'jci-thumbs' });
+    var title = keep(h('input', { name: 'title', required: true, maxlength: '120', placeholder: 'e.g. Curtis Joseph Leafs jersey' }), 'title');
+    var brand = keep(h('input', { name: 'brand', maxlength: '80' }), 'brand');
+    var size = keep(h('input', { name: 'size', maxlength: '40' }), 'size');
+    var condition = keep(h('select', { name: 'condition', required: true }, [h('option', { value: '', text: 'Choose\u2026' })].concat(
+      state.conditions.map(function (value) { return h('option', { value: value, text: value }); })
+    )), 'condition');
+    var price = keep(h('input', { name: 'price', type: 'number', min: '1', step: '0.01', inputmode: 'decimal', required: true }), 'price');
+    var payout = h('p', { class: 'jci-muted', style: 'margin:0' });
+    var description = keep(h('textarea', { name: 'description', maxlength: '2000', placeholder: 'Anything a buyer should know: flaws, measurements, history.' }), 'description');
+    var shipsFrom = keep(h('input', { name: 'shipsFrom', maxlength: '120', placeholder: 'City, Province' }), 'shipsFrom');
+
+    function showPhotos() {
       thumbs.textContent = '';
-      Array.prototype.slice.call(photos.files, 0, state.maxPhotos).forEach(function (file) {
-        thumbs.appendChild(h('img', { src: URL.createObjectURL(file), alt: '' }));
+      d.files.forEach(function (file, index) {
+        thumbs.appendChild(h('div', { class: 'jci-thumb' }, [
+          h('img', { src: URL.createObjectURL(file), alt: 'Photo ' + (index + 1) }),
+          h('button', { type: 'button', 'aria-label': 'Remove photo ' + (index + 1), text: '\u00d7', onclick: function () { d.files.splice(index, 1); showPhotos(); } })
+        ]));
       });
+      var left = state.maxPhotos - d.files.length;
+      photoLabel.textContent = d.files.length === 0
+        ? 'Take or choose photos (up to ' + state.maxPhotos + ')'
+        : left > 0 ? 'Add more photos (' + d.files.length + ' of ' + state.maxPhotos + ')' : state.maxPhotos + ' photos added';
+      photos.disabled = left <= 0;
+    }
+    photos.addEventListener('change', function () {
+      Array.prototype.slice.call(photos.files).forEach(function (file) {
+        if (d.files.length < state.maxPhotos) d.files.push(file);
+      });
+      photos.value = '';
+      showPhotos();
     });
-    price.addEventListener('input', function () {
+    showPhotos();
+    function showPayout() {
       var value = Number(price.value);
       payout.textContent = value > 0 ? 'You would get ' + money(value * state.seller.sellerShare / 100) + ' if it sells at ' + money(value) + '.' : '';
-    });
+    }
+    price.addEventListener('input', showPayout);
+    showPayout();
 
     var form = h('form', {
       class: 'jci-form',
       onsubmit: function (event) {
         event.preventDefault();
-        var files = Array.prototype.slice.call(photos.files);
+        var files = d.files.slice();
         if (!files.length) { notice = { tone: 'error', text: 'Add at least one photo.' }; render(); return; }
         if (files.length > state.maxPhotos) { notice = { tone: 'error', text: 'Add up to ' + state.maxPhotos + ' photos.' }; render(); return; }
         var values = { title: title.value, brand: brand.value, size: size.value, condition: condition.value, price: price.value, description: description.value, shipsFrom: shipsFrom.value };
@@ -318,11 +359,15 @@ export const SELLER_PAGE_LIQUID = String.raw`
             Object.keys(values).forEach(function (key) { data.append(key, values[key]); });
             blobs.forEach(function (blob, index) { data.append('photos', blob, 'photo-' + (index + 1) + '.jpg'); });
             return send(data);
-          });
+          }).then(function (result) { postDraft = null; return result; });
         });
       }
     }, [
-      field('Photos (up to ' + state.maxPhotos + ')', photos),
+      h('div', { class: 'jci-field' }, [
+        'Photos',
+        h('label', { class: 'jci-photo-btn' }, [photoLabel, photos]),
+        h('span', { class: 'jci-hint', text: 'The first photo is the main one. Show the whole item, tags and any flaws.' })
+      ]),
       thumbs,
       field('Title', title),
       h('div', { class: 'jci-grid2' }, [field('Brand', brand), field('Size', size)]),
@@ -332,7 +377,7 @@ export const SELLER_PAGE_LIQUID = String.raw`
       field('Ships from', shipsFrom),
       h('div', { class: 'jci-actions' }, [
         h('button', { class: 'jci-btn', type: 'submit', disabled: busy, text: busy ? 'Sending\u2026 (photos can take a moment)' : 'Send for approval' }),
-        h('button', { class: 'jci-btn secondary', type: 'button', disabled: busy, text: 'Cancel', onclick: function () { showForm = false; render(); } })
+        h('button', { class: 'jci-btn secondary', type: 'button', disabled: busy, text: 'Cancel', onclick: function () { showForm = false; postDraft = null; render(); } })
       ])
     ]);
     return h('div', { class: 'jci-card' }, [h('h2', { text: 'Post an item' }), form]);
